@@ -1594,21 +1594,49 @@ function exportJson(){
   document.body.removeChild(a);
   setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
 }
+function sanitizeImportData(parsed){
+  function isValidEntry(entry){
+    return !!(entry && typeof entry === "object" && !Array.isArray(entry));
+  }
+  function sanitizeEntries(entries, makeId, normalizeHistory){
+    var originalIds = new Set();
+    entries.forEach(function(entry){
+      if(isValidEntry(entry) && entry.id) originalIds.add(entry.id);
+    });
+    var used = new Set();
+    return entries.filter(isValidEntry).map(function(entry){
+      var copy = Object.assign({}, entry);
+      var id = copy.id;
+      if(id && !used.has(id)){
+        used.add(id);
+      }else{
+        do{
+          id = makeId();
+        }while(used.has(id) || originalIds.has(id));
+        copy.id = id;
+        used.add(id);
+      }
+      if(normalizeHistory && !Array.isArray(copy.history)) copy.history = [];
+      return copy;
+    });
+  }
+  var boards = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === "object" ? parsed.boards : null);
+  if(!Array.isArray(boards)) return null;
+  var usbs = (!Array.isArray(parsed) && parsed && typeof parsed === "object" && Array.isArray(parsed.usbs)) ? parsed.usbs : [];
+  return {
+    boards: sanitizeEntries(boards, uid, true),
+    usbs: sanitizeEntries(usbs, function(){ return "u" + uid().slice(1); }, false)
+  };
+}
 function importJsonFile(file){
   var reader = new FileReader();
   reader.onload = function(){
     try{
       var parsed = JSON.parse(String(reader.result || ""));
-      var boards = Array.isArray(parsed) ? parsed : parsed.boards;
-      if(!Array.isArray(boards)) throw new Error("bad format");
-      boards.forEach(function(b){
-        if(!b.id) b.id = uid();
-        if(!Array.isArray(b.history)) b.history = [];
-      });
-      var usbs = Array.isArray(parsed.usbs) ? parsed.usbs : [];
-      usbs.forEach(function(u){
-        if(!u.id) u.id = "u" + uid().slice(1);
-      });
+      var sanitized = sanitizeImportData(parsed);
+      if(!sanitized) throw new Error("bad format");
+      var boards = sanitized.boards;
+      var usbs = sanitized.usbs;
       var msg = t("importConfirm").replace("{cur}", state.boards.length).replace("{n}", boards.length);
       if(state.boards.length > 0 && !window.confirm(msg)) return;
       state.boards = boards;

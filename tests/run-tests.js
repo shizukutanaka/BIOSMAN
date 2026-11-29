@@ -243,6 +243,98 @@ function makeStorageTestSandbox(initial, failSet) {
     'storage: fully valid stored state does not set the warning flag or write a backup');
 }
 
+/* ---------------- JSON import sanitizing ---------------- */
+function makeImportTestSandbox() {
+  const sandbox = { console };
+  vm.createContext(sandbox);
+  for (const name of ['uid', 'sanitizeImportData']) {
+    const src = extractFn(scripts, name);
+    if (!src) throw new Error('missing function: ' + name);
+    vm.runInContext(src, sandbox);
+  }
+  return sandbox;
+}
+
+{
+  const importSandbox = makeImportTestSandbox();
+  const validBoardA = { id: 'board-a', machine: 'Machine A', history: [] };
+  const validBoardB = { id: 'board-b', machine: 'Machine B', history: [{ ver: '1.0' }] };
+  const validUsbA = { id: 'usb-a', label: 'USB A' };
+  const validUsbB = { id: 'usb-b', label: 'USB B' };
+  const malformed = {
+    boards: [validBoardA, null, 7, 'bad entry', [], validBoardB],
+    usbs: [validUsbA, null, 7, 'bad usb', [], validUsbB]
+  };
+  const sanitizedMalformed = importSandbox.sanitizeImportData(malformed);
+  ok(JSON.stringify(sanitizedMalformed.boards) === JSON.stringify([validBoardA, validBoardB]),
+    'import: malformed board entries are dropped and valid boards are kept');
+  ok(JSON.stringify(sanitizedMalformed.usbs) === JSON.stringify([validUsbA, validUsbB]),
+    'import: malformed usb entries are dropped and valid usbs are kept');
+
+  const duplicated = importSandbox.sanitizeImportData({
+    boards: [{ id: 'dup-board', history: [] }, { id: 'dup-board', history: [] }, { id: 'other-board', history: [] }],
+    usbs: [{ id: 'dup-usb' }, { id: 'dup-usb' }, { id: 'other-usb' }]
+  });
+  const dupBoardIds = duplicated.boards.map(b => b.id);
+  const dupUsbIds = duplicated.usbs.map(u => u.id);
+  ok(dupBoardIds[0] === 'dup-board' && dupBoardIds[2] === 'other-board' &&
+    dupBoardIds[1] !== 'dup-board' && new Set(dupBoardIds).size === 3,
+    'import: first duplicate board id is kept and later duplicates receive unique ids');
+  ok(dupUsbIds[0] === 'dup-usb' && dupUsbIds[2] === 'other-usb' &&
+    dupUsbIds[1] !== 'dup-usb' && new Set(dupUsbIds).size === 3,
+    'import: first duplicate usb id is kept and later duplicates receive unique ids');
+
+  const missingInput = { boards: [{ history: [] }, { id: '', history: [] }], usbs: [{}, { id: '' }] };
+  const missing = importSandbox.sanitizeImportData(missingInput);
+  ok(missing.boards.every(b => typeof b.id === 'string' && b.id.length > 0) &&
+    new Set(missing.boards.map(b => b.id)).size === 2,
+    'import: missing and empty board ids are assigned unique ids');
+  ok(missing.usbs.every(u => typeof u.id === 'string' && u.id.startsWith('u')) &&
+    new Set(missing.usbs.map(u => u.id)).size === 2,
+    'import: missing and empty usb ids are assigned unique usb-format ids');
+  ok(!Object.prototype.hasOwnProperty.call(missingInput.boards[0], 'id') &&
+    !Object.prototype.hasOwnProperty.call(missingInput.usbs[0], 'id'),
+    'import: sanitizing does not mutate source entries');
+
+  const history = importSandbox.sanitizeImportData({ boards: [{ id: 'history-board', history: 'not an array' }], usbs: [] });
+  ok(Array.isArray(history.boards[0].history) && history.boards[0].history.length === 0,
+    'import: non-array board history is normalised to an empty array');
+
+  const validInput = {
+    boards: [{ id: 'valid-board', machine: 'Machine', model: 'Board', history: [{ ver: '1.0', date: '2026-01-01' }] }],
+    usbs: [{ id: 'valid-usb', label: 'USB', files: ['bios.cap'] }]
+  };
+  const validOutput = importSandbox.sanitizeImportData(validInput);
+  ok(JSON.stringify(validOutput) === JSON.stringify(validInput),
+    'import: fully valid data is unchanged');
+
+  ok(importSandbox.sanitizeImportData({ boards: {} }) === null &&
+    importSandbox.sanitizeImportData({ boards: null }) === null &&
+    importSandbox.sanitizeImportData({}) === null &&
+    importSandbox.sanitizeImportData(null) === null,
+    'import: input without an array boards property is rejected');
+
+  const collisionSandbox = makeImportTestSandbox();
+  const boardGenerated = ['dup-board', 'replacement-board'];
+  collisionSandbox.uid = function(){ return boardGenerated.shift(); };
+  const collisionBoards = collisionSandbox.sanitizeImportData({
+    boards: [{ id: 'dup-board', history: [] }, { id: 'dup-board', history: [] }],
+    usbs: []
+  });
+  ok(collisionBoards.boards[1].id === 'replacement-board',
+    'import: generated board ids that collide with an existing id are regenerated');
+
+  const usbCollisionSandbox = makeImportTestSandbox();
+  const usbGenerated = ['bdup-usb', 'breplacement-usb'];
+  usbCollisionSandbox.uid = function(){ return usbGenerated.shift(); };
+  const collisionUsbs = usbCollisionSandbox.sanitizeImportData({
+    boards: [],
+    usbs: [{ id: 'udup-usb' }, { id: 'udup-usb' }]
+  });
+  ok(collisionUsbs.usbs[1].id === 'ureplacement-usb',
+    'import: generated usb ids that collide with an existing id are regenerated');
+}
+
 /* ---------------- same-PC collector ---------------- */
 async function testLocalCollector() {
   const sample = 'BASEBOARD_MANUFACTURER=Micro-Star International\r\nBASEBOARD_PRODUCT=Test Board\r\n' +
