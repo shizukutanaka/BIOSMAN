@@ -233,6 +233,66 @@ function makeStorageTestSandbox(initial, failSet) {
     malformedUsbSandbox.storageData['biosman-v1.backup'] === malformedUsbRaw,
     'storage: malformed usb entries are dropped and valid entries are kept');
 
+  const duplicateStorageRaw = JSON.stringify({
+    lang: 'en',
+    boards: [
+      { id: 'dup-board', vendor: 'MSI', model: 'Duplicate Board One' },
+      { id: 'dup-board', vendor: 'MSI', model: 'Duplicate Board Two' },
+      { id: 'load-board-1', vendor: 'ASUS', model: 'Collision Board' }
+    ],
+    usbs: [
+      { id: 'dup-usb', label: 'Duplicate USB One' },
+      { id: 'dup-usb', label: 'Duplicate USB Two' },
+      { id: 'load-usb-1', label: 'Collision USB' }
+    ]
+  });
+  const duplicateStorageSandbox = makeStorageTestSandbox({ 'biosman-v1': duplicateStorageRaw });
+  const loadedDuplicateStorage = duplicateStorageSandbox.loadState();
+  const loadedDuplicateBoardIds = loadedDuplicateStorage.boards.map(b => b.id);
+  const loadedDuplicateUsbIds = loadedDuplicateStorage.usbs.map(u => u.id);
+  ok(loadedDuplicateBoardIds[0] === 'dup-board' && loadedDuplicateBoardIds[2] === 'load-board-1' &&
+    loadedDuplicateBoardIds[1] !== 'dup-board' && new Set(loadedDuplicateBoardIds).size === 3,
+    'storage: first duplicate board id is kept and later duplicates receive unique ids');
+  ok(loadedDuplicateUsbIds[0] === 'dup-usb' && loadedDuplicateUsbIds[2] === 'load-usb-1' &&
+    loadedDuplicateUsbIds[1] !== 'dup-usb' && new Set(loadedDuplicateUsbIds).size === 3,
+    'storage: first duplicate usb id is kept and later duplicates receive unique ids');
+  const duplicateStorageSandboxAgain = makeStorageTestSandbox({ 'biosman-v1': duplicateStorageRaw });
+  const loadedDuplicateStorageAgain = duplicateStorageSandboxAgain.loadState();
+  ok(JSON.stringify(loadedDuplicateStorageAgain.boards.map(b => b.id)) === JSON.stringify(loadedDuplicateBoardIds) &&
+    JSON.stringify(loadedDuplicateStorageAgain.usbs.map(u => u.id)) === JSON.stringify(loadedDuplicateUsbIds),
+    'storage: generated replacement ids are deterministic');
+  ok(duplicateStorageSandbox.storageLoadFailed === true &&
+    duplicateStorageSandbox.storageData['biosman-v1.backup'] === duplicateStorageRaw,
+    'storage: duplicate id repair sets the warning flag and preserves the original string');
+
+  const missingIdRaw = JSON.stringify({
+    boards: [{ vendor: 'MSI', model: 'Missing Id Board' }, { id: '', vendor: 'ASUS', model: 'Empty Id Board' }],
+    usbs: [{ label: 'Missing Id USB' }, { id: '', label: 'Empty Id USB' }]
+  });
+  const missingIdSandbox = makeStorageTestSandbox({ 'biosman-v1': missingIdRaw });
+  const loadedMissingIds = missingIdSandbox.loadState();
+  ok(loadedMissingIds.boards.every(b => typeof b.id === 'string' && b.id.length > 0) &&
+    new Set(loadedMissingIds.boards.map(b => b.id)).size === 2,
+    'storage: missing and empty board ids are assigned unique ids');
+  ok(loadedMissingIds.usbs.every(u => typeof u.id === 'string' && u.id.length > 0) &&
+    new Set(loadedMissingIds.usbs.map(u => u.id)).size === 2,
+    'storage: missing and empty usb ids are assigned unique ids');
+  ok(missingIdSandbox.storageLoadFailed === true &&
+    missingIdSandbox.storageData['biosman-v1.backup'] === missingIdRaw,
+    'storage: missing id repair sets the warning flag and preserves the original string');
+
+  const badHistoryRaw = JSON.stringify({
+    boards: [{ id: 'history-board', vendor: 'MSI', model: 'Bad History Board', history: 'not an array' }],
+    usbs: []
+  });
+  const badHistorySandbox = makeStorageTestSandbox({ 'biosman-v1': badHistoryRaw });
+  const loadedBadHistory = badHistorySandbox.loadState();
+  ok(Array.isArray(loadedBadHistory.boards[0].history) && loadedBadHistory.boards[0].history.length === 0,
+    'storage: non-array board history is normalised to an empty array');
+  ok(badHistorySandbox.storageLoadFailed === true &&
+    badHistorySandbox.storageData['biosman-v1.backup'] === badHistoryRaw,
+    'storage: history normalisation sets the warning flag and preserves the original string');
+
   const validRaw = JSON.stringify({ lang: 'en', boards: [boardA, boardB], usbs: [usbA] });
   const validSandbox = makeStorageTestSandbox({ 'biosman-v1': validRaw });
   const loadedValid = validSandbox.loadState();
