@@ -141,6 +141,16 @@ section('asus', ['parseAsusBiosResponse'], () => {
   ok(rb.ok && rb.version === '3901', 'parse: beta-only list yields the beta version as a candidate');
 });
 
+/* ---------------- USB scan coverage ---------------- */
+{
+  const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8');
+  const rf = scripts.match(/ruleFile:\s*\{[\s\S]*?"ASRock"\s*:\s*"([^"]+)"/);
+  const scanExts = mainSrc.match(/\$exts\s*=\s*@\(([^)]*)\)/);
+  const ext = rf ? rf[1].split('.').pop().toLowerCase() : '';
+  ok(!!(scanExts && ext && scanExts[1].includes("'." + ext + "'")),
+    'usb scan: scanner covers the ASRock Flashback file extension taught by the guide');
+}
+
 /* ---------------- storage failure handling ---------------- */
 function makeStorageTestSandbox(initial, failSet) {
   const data = Object.assign({}, initial || {});

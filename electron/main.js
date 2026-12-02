@@ -24,7 +24,7 @@ app.setName('BIOSMAN');
 const SCAN_PS = `
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$exts = @('.cap','.rom','.bin','.efi','.fd','.bio','.hdr','.wph')
+$exts = @('.cap','.rom','.bin','.efi','.fd','.bio','.hdr','.wph','.img')
 function Is-BiosFile($f) {
   $ext = $f.Extension.ToLower()
   if ($exts -contains $ext) { return $true }
