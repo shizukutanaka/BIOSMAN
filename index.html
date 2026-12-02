@@ -1015,6 +1015,35 @@ function loadState(){
   function isValidEntry(entry){
     return !!(entry && typeof entry === "object" && !Array.isArray(entry));
   }
+  function sanitizeStoredEntries(entries, prefix, normalizeHistory){
+    var originalIds = new Set();
+    var used = new Set();
+    var serial = 1;
+    var changed = false;
+    entries.forEach(function(entry){
+      if(isValidEntry(entry) && entry.id) originalIds.add(entry.id);
+    });
+    var clean = entries.filter(isValidEntry).map(function(entry){
+      var id = entry.id;
+      if(id && !used.has(id)){
+        used.add(id);
+      }else{
+        do{
+          id = prefix + serial;
+          serial++;
+        }while(used.has(id) || originalIds.has(id));
+        entry.id = id;
+        used.add(id);
+        changed = true;
+      }
+      if(normalizeHistory && Object.prototype.hasOwnProperty.call(entry, "history") && !Array.isArray(entry.history)){
+        entry.history = [];
+        changed = true;
+      }
+      return entry;
+    });
+    return { entries: clean, changed: changed || clean.length !== entries.length };
+  }
   try{
     var raw = localStorage.getItem(STORAGE_KEY);
     if(raw){
@@ -1024,10 +1053,12 @@ function loadState(){
         valid = !!(parsed && Array.isArray(parsed.boards));
       }catch(parseErr){ valid = false; }
       if(valid){
-        var boards = parsed.boards.filter(isValidEntry);
+        var boardResult = sanitizeStoredEntries(parsed.boards, "load-board-", true);
         var usbEntries = Array.isArray(parsed.usbs) ? parsed.usbs : [];
-        var usbs = usbEntries.filter(isValidEntry);
-        if(boards.length !== parsed.boards.length || usbs.length !== usbEntries.length){
+        var usbResult = sanitizeStoredEntries(usbEntries, "load-usb-", false);
+        var boards = boardResult.entries;
+        var usbs = usbResult.entries;
+        if(boardResult.changed || usbResult.changed){
           try{ localStorage.setItem(STORAGE_KEY + ".backup", raw); }catch(backupErr){ /* best effort: keep running even if backup cannot be written */ }
           storageLoadFailed = true;
         }
