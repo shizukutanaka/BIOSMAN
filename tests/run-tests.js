@@ -503,7 +503,123 @@ async function testLocalCollector() {
   ok(await bridge.collectLocal() === null, 'local collector: main process rejects reads on other platforms');
 }
 
-testLocalCollector().catch(error => ok(false, 'local collector: ' + error.stack)).finally(() => {
-  console.log(`${pass} pass / ${fail} fail / ${skip} skipped-absent`);
-  process.exitCode = fail ? 1 : 0;
-});
+/* ---------------- fetchText destination guard ---------------- */
+async function testFetchTextGuard() {
+  const handlers = new Map();
+  const requested = [];
+  const routes = new Map([
+    ['https://example.com/bios', { status: 200, headers: {}, body: 'BIOS PAGE' }],
+    ['https://example.com/jump-local', { status: 302, headers: { location: 'http://127.0.0.1:8765/admin' }, body: '' }],
+    ['https://example.com/jump-public', { status: 302, headers: { location: 'https://example.com/bios' }, body: '' }]
+  ]);
+  const dnsTable = {
+    'example.com': [{ address: '93.184.216.34', family: 4 }],
+    'evil.example': [{ address: '10.0.0.5', family: 4 }],
+    'mixed.example': [{ address: '93.184.216.34', family: 4 }, { address: '192.168.0.9', family: 4 }],
+    'v6sneak.example': [{ address: 'fd00::9', family: 6 }]
+  };
+  const netStub = {
+    request(opts) {
+      requested.push(opts.url);
+      const req = {
+        setHeader() {},
+        on(ev, cb) { this['on_' + ev] = cb; },
+        end() {
+          const route = routes.get(opts.url) || { status: 404, headers: {}, body: '' };
+          const res = { statusCode: route.status, headers: route.headers || {},
+            on(ev, cb) { this['on_' + ev] = cb; } };
+          setImmediate(() => {
+            if (req.on_response) req.on_response(res);
+            setImmediate(() => {
+              if (res.on_data && route.body) res.on_data(Buffer.from(route.body));
+              if (res.on_end) res.on_end();
+            });
+          });
+        },
+        abort() {}
+      };
+      return req;
+    }
+  };
+  const electron = {
+    app: { setName() {}, getVersion: () => '0', getLocale: () => 'en', on() {}, whenReady: () => ({ then() {} }) },
+    BrowserWindow: function () {},
+    shell: {},
+    Menu: { setApplicationMenu() {}, buildFromTemplate: () => ({}) },
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+    net: netStub,
+    Notification: { isSupported: () => false }
+  };
+  const guardContext = vm.createContext({
+    process: { platform: 'win32' },
+    require: (name) => ({
+      path, electron,
+      child_process: { execFile: () => {} },
+      dns: { promises: { lookup: async (host) => {
+        const found = dnsTable[host];
+        if (!found) { const e = new Error('getaddrinfo ENOTFOUND ' + host); e.code = 'ENOTFOUND'; throw e; }
+        return found;
+      } } }
+    })[name],
+    console, Buffer, setTimeout, clearTimeout, setImmediate, URL
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8'), guardContext);
+  vm.runInContext('registerBridge()', guardContext);
+  const fetchText = handlers.get('biosman:fetchText');
+  ok(typeof fetchText === 'function', 'fetch guard: bridge handler is registered');
+
+  const blocked = [
+    'http://127.0.0.1:8765/admin',
+    'http://169.254.169.254/latest/meta-data/',
+    'https://192.168.1.1/router',
+    'https://10.0.0.8/panel',
+    'http://[::1]:8080/',
+    'http://[::ffff:127.0.0.1]/',
+    'http://localhost:8080/x',
+    'http://foo.localhost/',
+    'http://printer.local/',
+    'http://0x7f.1/',
+    'https://evil.example/',
+    'https://mixed.example/',
+    'https://v6sneak.example/',
+    'http://[fd00::9]/',
+    'http://[fe80::1]/',
+    'http://[64:ff9b::a9fe:a9fe]/',
+    'http://[2002:7f00:1::]/',
+    'https://100.64.3.4/',
+    'https://172.16.5.4/',
+    'http://localhost../',
+    'http://nas/'
+  ];
+  for (const url of blocked) {
+    requested.length = 0;
+    const res = await fetchText(null, url);
+    ok(res && res.error === 'blocked-address' && requested.length === 0,
+      'fetch guard: refuses ' + url);
+  }
+
+  requested.length = 0;
+  const good = await fetchText(null, 'https://example.com/bios');
+  ok(good && good.ok === true && good.text === 'BIOS PAGE' && requested.length === 1,
+    'fetch guard: public vendor page still loads');
+
+  requested.length = 0;
+  const hopBlocked = await fetchText(null, 'https://example.com/jump-local');
+  ok(hopBlocked && hopBlocked.error === 'blocked-address' && requested.length === 1,
+    'fetch guard: redirect into loopback is refused at the hop');
+
+  requested.length = 0;
+  const hopOk = await fetchText(null, 'https://example.com/jump-public');
+  ok(hopOk && hopOk.ok === true && hopOk.text === 'BIOS PAGE' && requested.length === 2,
+    'fetch guard: redirect between public pages still works');
+}
+
+Promise.resolve()
+  .then(() => testLocalCollector())
+  .catch(error => ok(false, 'local collector: ' + error.stack))
+  .then(() => testFetchTextGuard())
+  .catch(error => ok(false, 'fetch guard: ' + error.stack))
+  .finally(() => {
+    console.log(`${pass} pass / ${fail} fail / ${skip} skipped-absent`);
+    process.exitCode = fail ? 1 : 0;
+  });

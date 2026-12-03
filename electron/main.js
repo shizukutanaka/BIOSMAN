@@ -5,6 +5,7 @@
 //   Windows: %APPDATA%\BIOSMAN
 // Nothing is written to the registry and there is no installer.
 const path = require('path');
+const dns = require('dns');
 const { execFile } = require('child_process');
 const { app, BrowserWindow, shell, Menu, ipcMain, net, Notification } = require('electron');
 
@@ -120,6 +121,102 @@ function collectLocal() {
   });
 }
 
+/* ---------------- fetchText destination guard ----------------
+   BIOS pages live on public vendor sites. A registry entry (typed or
+   imported) must never make the desktop shell fetch from the user's
+   own machine or LAN, so loopback, link-local (including the cloud
+   metadata address), private and other non-public destinations are
+   refused — for the initial URL and again at every redirect hop.
+   Host names are resolved and every resulting address is checked as
+   well, which narrows DNS rebinding; a name that does not resolve is
+   left to fail in the request itself. */
+// Returns true (blocked), false (public) or null (not an IP literal).
+function ipBlocked(addr) {
+  if (typeof addr !== 'string') return null;
+  let a = addr.trim().toLowerCase();
+  if (a.startsWith('[') && a.endsWith(']')) a = a.slice(1, -1);
+  const v4 = a.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const o = v4.slice(1).map(Number);
+    if (o.some(n => n > 255)) return null;
+    const p = o[0], q = o[1], r = o[2];
+    if (p === 0 || p === 10 || p === 127) return true;
+    if (p === 100 && q >= 64 && q <= 127) return true;      // CGNAT / Tailscale
+    if (p === 169 && q === 254) return true;                // link-local, metadata
+    if (p === 172 && q >= 16 && q <= 31) return true;
+    if (p === 192 && q === 0 && (r === 0 || r === 2)) return true;
+    if (p === 192 && q === 168) return true;
+    if (p === 198 && (q === 18 || q === 19)) return true;   // benchmarking
+    if (p === 198 && q === 51 && r === 100) return true;    // TEST-NET-2
+    if (p === 203 && q === 0 && r === 113) return true;     // TEST-NET-3
+    if (p >= 224) return true;                              // multicast + reserved
+    return false;
+  }
+  if (a.includes(':')) {
+    if (a === '::1' || a === '::') return true;
+    if (a.startsWith('::ffff:')) {
+      const tail = a.slice(7);
+      if (tail.includes('.')) {
+        const mapped = ipBlocked(tail);
+        return mapped === null ? true : mapped;
+      }
+      const parts = tail.split(':');
+      if (parts.length === 2) {
+        const hi = parseInt(parts[0], 16), lo = parseInt(parts[1], 16);
+        if (Number.isFinite(hi) && Number.isFinite(lo)) {
+          return ipBlocked((hi >> 8) + '.' + (hi & 255) + '.' + (lo >> 8) + '.' + (lo & 255));
+        }
+      }
+      return true;
+    }
+    if (a.startsWith('::')) return true;
+    if (a.startsWith('64:ff9b::')) {
+      // NAT64 well-known prefix: the last 32 bits embed an IPv4 address.
+      const groups = a.split(':').filter(s => s.length > 0);
+      const hi = parseInt(groups[groups.length - 2] || '', 16);
+      const lo = parseInt(groups[groups.length - 1] || '', 16);
+      if (Number.isFinite(hi) && Number.isFinite(lo)) {
+        return ipBlocked((hi >> 8) + '.' + (hi & 255) + '.' + (lo >> 8) + '.' + (lo & 255));
+      }
+      return true;
+    }
+    if (a.startsWith('2002:')) {
+      // 6to4: the 2nd and 3rd groups embed an IPv4 address.
+      const parts = a.split(':');
+      const hi = parseInt(parts[1] || '', 16), lo = parseInt(parts[2] || '', 16);
+      if (Number.isFinite(hi) && Number.isFinite(lo)) {
+        return ipBlocked((hi >> 8) + '.' + (hi & 255) + '.' + (lo >> 8) + '.' + (lo & 255));
+      }
+      return true;
+    }
+    if (a.startsWith('fe8') || a.startsWith('fe9') || a.startsWith('fea') || a.startsWith('feb')) return true;
+    if (a.startsWith('2001:db8:') || a.startsWith('2001:0db8:')) return true;
+    const head = a.split(':')[0];
+    const h = head ? parseInt(head, 16) : NaN;
+    if (Number.isFinite(h) && h >= 0xfc00 && h <= 0xfdff) return true;  // unique local
+    if (Number.isFinite(h) && h >= 0xff00) return true;                 // multicast
+    return false;
+  }
+  return null;
+}
+
+async function hostAllowed(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/\.+$/, '');
+  if (!h) return false;
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')) return false;
+  // Single-label names (http://nas/) resolve through LAN-only mechanisms
+  // (LLMNR / NetBIOS / mDNS), never to a public vendor site.
+  if (!h.includes('.') && !h.includes(':')) return false;
+  const literal = ipBlocked(h);
+  if (literal !== null) return !literal;
+  if (!dns || !dns.promises || typeof dns.promises.lookup !== 'function') return true;
+  let records;
+  try { records = await dns.promises.lookup(h, { all: true }); }
+  catch (e) { return true; }
+  if (!Array.isArray(records) || records.length === 0) return true;
+  return records.every(rec => ipBlocked(rec.address) === false);
+}
+
 function fetchText(url) {
   return new Promise((resolve) => {
     let parsed;
@@ -132,7 +229,20 @@ function fetchText(url) {
       return;
     }
     const MAX_BYTES = 4 * 1024 * 1024;
-    const follow = (currentUrl, redirects) => {
+    const follow = async (currentUrl, redirects) => {
+      let target;
+      try { target = new URL(currentUrl); } catch (e) {
+        resolve({ ok: false, status: 0, text: '', error: 'invalid-url' });
+        return;
+      }
+      if (target.protocol !== 'https:' && target.protocol !== 'http:') {
+        resolve({ ok: false, status: 0, text: '', error: 'unsupported-protocol' });
+        return;
+      }
+      if (!(await hostAllowed(target.hostname))) {
+        resolve({ ok: false, status: 0, text: '', error: 'blocked-address' });
+        return;
+      }
       const req = net.request({ method: 'GET', url: currentUrl, redirect: 'manual' });
       req.setHeader('User-Agent', 'BIOSMAN/' + app.getVersion());
       req.setHeader('Accept', 'text/html,application/xhtml+xml,*/*');
@@ -151,7 +261,9 @@ function fetchText(url) {
             let next;
             try { next = new URL(location, currentUrl).toString(); }
             catch (e) { resolve({ ok: false, status, text: '', error: 'bad-redirect' }); return; }
-            follow(next, redirects + 1);
+            follow(next, redirects + 1).catch((e) => {
+              resolve({ ok: false, status, text: '', error: 'fetch-failed: ' + e.message });
+            });
           });
           return;
         }
@@ -171,7 +283,9 @@ function fetchText(url) {
       req.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, status: 0, text: '', error: 'request-error: ' + e.message }); });
       req.end();
     };
-    follow(parsed.toString(), 0);
+    follow(parsed.toString(), 0).catch((e) => {
+      resolve({ ok: false, status: 0, text: '', error: 'fetch-failed: ' + e.message });
+    });
   });
 }
 
