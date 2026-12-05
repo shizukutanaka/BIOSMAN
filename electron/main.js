@@ -189,6 +189,42 @@ function ipBlocked(addr) {
       }
       return true;
     }
+    const expandV6 = (text) => {
+      let v = text;
+      const zone = v.indexOf('%');
+      if (zone !== -1) v = v.slice(0, zone);
+      if (v.includes('.')) {
+        const cut = v.lastIndexOf(':');
+        if (cut === -1) return null;
+        const rawOctets = v.slice(cut + 1).split('.');
+        if (rawOctets.length !== 4 || rawOctets.some(part => !/^\d{1,3}$/.test(part))) return null;
+        const octets = rawOctets.map(Number);
+        if (octets.some(n => n > 255)) return null;
+        v = v.slice(0, cut + 1) + ((octets[0] << 8) | octets[1]).toString(16) + ':' +
+          ((octets[2] << 8) | octets[3]).toString(16);
+      }
+      const sides = v.split('::');
+      if (sides.length > 2) return null;
+      const parseSide = (side) => {
+        if (!side) return [];
+        const raw = side.split(':');
+        if (raw.some(group => !/^[0-9a-f]{1,4}$/.test(group))) return null;
+        return raw.map(group => parseInt(group, 16));
+      };
+      const left = parseSide(sides[0]);
+      const right = sides.length === 2 ? parseSide(sides[1]) : [];
+      if (left === null || right === null) return null;
+      if (sides.length === 1) return left.length === 8 ? left : null;
+      const zeros = 8 - left.length - right.length;
+      if (zeros < 1) return null;
+      return left.concat(Array(zeros).fill(0), right);
+    };
+    const groups = expandV6(a);
+    if (groups) {
+      if (groups[0] >= 0xfec0 && groups[0] <= 0xfeff) return true;              // site-local (deprecated)
+      if (groups[0] === 0x3fff && groups[1] <= 0x0fff) return true;             // documentation
+      if (groups[0] === 0x2001 && groups[1] === 0x0002 && groups[2] === 0) return true;  // benchmarking
+    }
     if (a.startsWith('fe8') || a.startsWith('fe9') || a.startsWith('fea') || a.startsWith('feb')) return true;
     if (a.startsWith('2001:db8:') || a.startsWith('2001:0db8:')) return true;
     const head = a.split(':')[0];
