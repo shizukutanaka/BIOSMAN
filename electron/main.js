@@ -224,6 +224,16 @@ function ipBlocked(addr) {
       if (groups[0] >= 0xfec0 && groups[0] <= 0xfeff) return true;              // site-local (deprecated)
       if (groups[0] === 0x3fff && groups[1] <= 0x0fff) return true;             // documentation
       if (groups[0] === 0x2001 && groups[1] === 0x0002 && groups[2] === 0) return true;  // benchmarking
+      if (groups[0] === 0x2001 && groups[1] === 0) return true;
+      if (groups[0] === 0x2001 && (groups[1] & 0xfff0) === 0x0020) return true;
+      if (groups[0] === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0) return true;
+      if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups[2] === 0x0001) {
+        const hi = groups[6], lo = groups[7];
+        if (Number.isFinite(hi) && Number.isFinite(lo)) {
+          return ipBlocked((hi >> 8) + '.' + (hi & 255) + '.' + (lo >> 8) + '.' + (lo & 255));
+        }
+        return true;
+      }
     }
     if (a.startsWith('fe8') || a.startsWith('fe9') || a.startsWith('fea') || a.startsWith('feb')) return true;
     if (a.startsWith('2001:db8:') || a.startsWith('2001:0db8:')) return true;

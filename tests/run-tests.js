@@ -510,7 +510,8 @@ async function testFetchTextGuard() {
   const routes = new Map([
     ['https://example.com/bios', { status: 200, headers: {}, body: 'BIOS PAGE' }],
     ['https://example.com/jump-local', { status: 302, headers: { location: 'http://127.0.0.1:8765/admin' }, body: '' }],
-    ['https://example.com/jump-public', { status: 302, headers: { location: 'https://example.com/bios' }, body: '' }]
+    ['https://example.com/jump-public', { status: 302, headers: { location: 'https://example.com/bios' }, body: '' }],
+    ['http://[64:ff9b:1::808:808]/', { status: 200, headers: {}, body: 'BIOS PAGE' }]
   ]);
   const dnsTable = {
     'example.com': [{ address: '93.184.216.34', family: 4 }],
@@ -587,7 +588,12 @@ async function testFetchTextGuard() {
     'http://[fec0::1]/',
     'http://[3fff::1]/',
     'http://[2001:2::1]/',
+    'http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/',
+    'http://[2001:20::1]/',
+    'http://[2001:2f:ffff::1]/',
+    'http://[100::1]/',
     'http://[64:ff9b::a9fe:a9fe]/',
+    'http://[64:ff9b:1::a9fe:a9fe]/',
     'http://[2002:7f00:1::]/',
     'https://100.64.3.4/',
     'https://172.16.5.4/',
@@ -605,6 +611,11 @@ async function testFetchTextGuard() {
   const good = await fetchText(null, 'https://example.com/bios');
   ok(good && good.ok === true && good.text === 'BIOS PAGE' && requested.length === 1,
     'fetch guard: public vendor page still loads');
+
+  requested.length = 0;
+  const nat64Public = await fetchText(null, 'http://[64:ff9b:0001:0000:0000:0000:0808:0808]/');
+  ok(nat64Public && nat64Public.ok === true && nat64Public.text === 'BIOS PAGE' && requested.length === 1,
+    'fetch guard: NAT64 local-use prefix with public embedded IPv4 still loads');
 
   requested.length = 0;
   const hopBlocked = await fetchText(null, 'https://example.com/jump-local');
