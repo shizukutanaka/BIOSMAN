@@ -225,6 +225,9 @@ function ipBlocked(addr) {
       if (groups[0] === 0x3fff && groups[1] <= 0x0fff) return true;             // documentation
       if (groups[0] === 0x2001 && groups[1] === 0x0002 && groups[2] === 0) return true;  // benchmarking
       if (groups[0] === 0x2001 && groups[1] === 0) return true;
+      if (groups[0] === 0x2001 && groups[1] === 0x0003) return true;            // AMT
+      if (groups[0] === 0x2001 && groups[1] === 0x0004 && groups[2] === 0x0112) return true;  // AS112
+      if (groups[0] === 0x2001 && (groups[1] & 0xfff0) === 0x0010) return true; // ORCHID
       if (groups[0] === 0x2001 && (groups[1] & 0xfff0) === 0x0020) return true;
       if (groups[0] === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0) return true;
       if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups[2] === 0x0001) {
