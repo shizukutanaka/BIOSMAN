@@ -1501,7 +1501,7 @@ function collectorBatText(){
     "setlocal",
     "set \"BIOSMAN_OUT=%~dp0biosman-info.txt\"",
     "echo Collecting motherboard and BIOS information...",
-    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$bb=Get-CimInstance Win32_BaseBoard; $b=Get-CimInstance Win32_BIOS; @('BASEBOARD_MANUFACTURER='+$bb.Manufacturer,'BASEBOARD_PRODUCT='+$bb.Product,'BASEBOARD_VERSION='+$bb.Version,'BIOS_MANUFACTURER='+$b.Manufacturer,'BIOS_VERSION='+$b.SMBIOSBIOSVersion,'BIOS_RELEASEDATE='+$b.ReleaseDate.ToString('yyyy-MM-dd')) | Set-Content -Encoding UTF8 $env:BIOSMAN_OUT\"",
+    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$bb=Get-CimInstance Win32_BaseBoard -Property Manufacturer,Product,Version; $b=Get-CimInstance Win32_BIOS -Property Manufacturer,SMBIOSBIOSVersion,ReleaseDate; @('BASEBOARD_MANUFACTURER='+$bb.Manufacturer,'BASEBOARD_PRODUCT='+$bb.Product,'BASEBOARD_VERSION='+$bb.Version,'BIOS_MANUFACTURER='+$b.Manufacturer,'BIOS_VERSION='+$b.SMBIOSBIOSVersion,'BIOS_RELEASEDATE='+$b.ReleaseDate.ToString('yyyy-MM-dd')) | Set-Content -Encoding UTF8 $env:BIOSMAN_OUT\"",
     "if exist \"%BIOSMAN_OUT%\" (",
     "  echo Done. Saved to: %BIOSMAN_OUT%",
     "  echo Paste the contents of biosman-info.txt into BIOSMAN (Import collected text).",

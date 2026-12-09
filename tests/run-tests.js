@@ -151,6 +151,19 @@ section('asus', ['parseAsusBiosResponse'], () => {
     'usb scan: scanner covers the ASRock Flashback file extension taught by the guide');
 }
 
+/* ---------------- CIM property scoping ---------------- */
+{
+  const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8');
+  ok(mainSrc.includes('Get-CimInstance Win32_LogicalDisk -Filter "DriveType=2" -Property DeviceID'),
+    'cim scope: USB scan fetches only the DeviceID property it uses');
+  ok(mainSrc.includes('Get-CimInstance Win32_BaseBoard -Property Manufacturer,Product,Version') &&
+    mainSrc.includes('Get-CimInstance Win32_BIOS -Property SMBIOSBIOSVersion,ReleaseDate'),
+    'cim scope: local collector fetches only the board/BIOS properties it uses');
+  ok(html.includes('Get-CimInstance Win32_BaseBoard -Property Manufacturer,Product,Version') &&
+    html.includes('Get-CimInstance Win32_BIOS -Property Manufacturer,SMBIOSBIOSVersion,ReleaseDate'),
+    'cim scope: collector batch fetches only the board/BIOS properties it uses');
+}
+
 /* ---------------- storage failure handling ---------------- */
 function makeStorageTestSandbox(initial, failSet) {
   const data = Object.assign({}, initial || {});
