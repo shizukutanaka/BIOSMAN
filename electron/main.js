@@ -230,6 +230,12 @@ function ipBlocked(addr) {
       if (groups[0] === 0x2001 && groups[1] === 0x0004 && groups[2] === 0x0112) return true;  // AS112
       if (groups[0] === 0x2001 && (groups[1] & 0xfff0) === 0x0010) return true; // ORCHID
       if (groups[0] === 0x2001 && (groups[1] & 0xfff0) === 0x0020) return true;
+      if (groups[0] === 0x2001 && (groups[1] & 0xfff0) === 0x0030) return true; // DET (drone remote ID tags: identifiers, not hosts)
+      // IANA registers no 2001:1::/48 block; the blockable units are its three
+      // anycast service addresses (PCP / TURN / DNS-SD signalling endpoints,
+      // never web servers). The rest of the /48 stays unblocked.
+      if (groups[0] === 0x2001 && groups[1] === 0x0001 && groups[2] === 0 && groups[3] === 0 &&
+          groups[4] === 0 && groups[5] === 0 && groups[6] === 0 && groups[7] >= 1 && groups[7] <= 3) return true;
       if (groups[0] === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0) return true;
       if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups[2] === 0x0001) {
         const hi = groups[6], lo = groups[7];
