@@ -157,11 +157,36 @@ section('asus', ['parseAsusBiosResponse'], () => {
   ok(mainSrc.includes('Get-CimInstance Win32_LogicalDisk -Filter "DriveType=2" -Property DeviceID'),
     'cim scope: USB scan fetches only the DeviceID property it uses');
   ok(mainSrc.includes('Get-CimInstance Win32_BaseBoard -Property Manufacturer,Product,Version') &&
-    mainSrc.includes('Get-CimInstance Win32_BIOS -Property SMBIOSBIOSVersion,ReleaseDate'),
+    mainSrc.includes('Get-CimInstance Win32_BIOS -Property Manufacturer,SMBIOSBIOSVersion,ReleaseDate'),
     'cim scope: local collector fetches only the board/BIOS properties it uses');
   ok(html.includes('Get-CimInstance Win32_BaseBoard -Property Manufacturer,Product,Version') &&
     html.includes('Get-CimInstance Win32_BIOS -Property Manufacturer,SMBIOSBIOSVersion,ReleaseDate'),
     'cim scope: collector batch fetches only the board/BIOS properties it uses');
+  // The two collectors must stay in sync: same -Property list per shared
+  // class and the same emitted field names, so a change on one side that
+  // is not mirrored on the other fails here.
+  const cimProps = (src) => {
+    const out = {};
+    const re = /Get-CimInstance\s+(Win32_\w+)(?:\s+-Filter\s+"[^"]*")?\s+-Property\s+([A-Za-z,]+)/g;
+    let m;
+    while ((m = re.exec(src)) !== null) out[m[1]] = m[2];
+    return out;
+  };
+  const batProps = cimProps(html), localProps = cimProps(mainSrc);
+  for (const cls of ['Win32_BaseBoard', 'Win32_BIOS']) {
+    ok(batProps[cls] && batProps[cls] === localProps[cls],
+      'cim sync: ' + cls + ' property list matches between collector batch and local collector');
+  }
+  const emittedKeys = (src) => {
+    const keys = [];
+    const re = /'([A-Z_]+)='\s*\+/g;
+    let m;
+    while ((m = re.exec(src)) !== null) keys.push(m[1]);
+    return keys;
+  };
+  ok(JSON.stringify(emittedKeys(html).filter(k => /^(BASEBOARD|BIOS)_/.test(k))) ===
+    JSON.stringify(emittedKeys(mainSrc).filter(k => /^(BASEBOARD|BIOS)_/.test(k))),
+    'cim sync: collector batch and local collector emit the same field names in the same order');
 }
 
 /* ---------------- storage failure handling ---------------- */
