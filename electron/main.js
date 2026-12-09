@@ -36,7 +36,7 @@ function Is-BiosFile($f) {
   return $false
 }
 $found = @()
-$drives = Get-CimInstance Win32_LogicalDisk -Filter "DriveType=2"
+$drives = Get-CimInstance Win32_LogicalDisk -Filter "DriveType=2" -Property DeviceID
 foreach ($d in $drives) {
   $root = $d.DeviceID + '\\'
   $files = @()
