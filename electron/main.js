@@ -99,13 +99,14 @@ const COLLECT_LOCAL_PS = `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $board = @(Get-CimInstance Win32_BaseBoard -Property Manufacturer,Product,Version)
-$bios = @(Get-CimInstance Win32_BIOS -Property SMBIOSBIOSVersion,ReleaseDate)
+$bios = @(Get-CimInstance Win32_BIOS -Property Manufacturer,SMBIOSBIOSVersion,ReleaseDate)
 if ($board.Count -ne 1 -or $bios.Count -ne 1 -or
     [string]::IsNullOrWhiteSpace($board[0].Product) -or
     [string]::IsNullOrWhiteSpace($bios[0].SMBIOSBIOSVersion)) { exit 1 }
 'BASEBOARD_MANUFACTURER=' + $board[0].Manufacturer
 'BASEBOARD_PRODUCT=' + $board[0].Product
 'BASEBOARD_VERSION=' + $board[0].Version
+'BIOS_MANUFACTURER=' + $bios[0].Manufacturer
 'BIOS_VERSION=' + $bios[0].SMBIOSBIOSVersion
 if ($bios[0].ReleaseDate) {
   'BIOS_RELEASEDATE=' + $bios[0].ReleaseDate.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
