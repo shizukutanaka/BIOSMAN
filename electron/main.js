@@ -147,6 +147,9 @@ function ipBlocked(addr) {
     if (p === 172 && q >= 16 && q <= 31) return true;
     if (p === 192 && q === 0 && (r === 0 || r === 2)) return true;
     if (p === 192 && q === 168) return true;
+    if (p === 192 && q === 31 && r === 196) return true;    // AS112
+    if (p === 192 && q === 52 && r === 193) return true;    // AMT
+    if (p === 192 && q === 175 && r === 48) return true;    // AS112 direct delegation
     if (p === 198 && (q === 18 || q === 19)) return true;   // benchmarking
     if (p === 198 && q === 51 && r === 100) return true;    // TEST-NET-2
     if (p === 203 && q === 0 && r === 113) return true;     // TEST-NET-3
