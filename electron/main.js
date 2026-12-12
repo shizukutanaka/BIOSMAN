@@ -58,6 +58,36 @@ foreach ($d in $drives) {
 $found | ConvertTo-Json -Compress
 `;
 
+/* SHA-256 of a scanned file, computed here in the main process so the
+   page can verify the file actually on the drive against the hash
+   recorded in the registry — the same "verify the payload" step
+   fwupd/LVFS perform before a firmware file is trusted. Read-only:
+   hashing never writes anywhere. Fails soft (null) on any error, and
+   files above the cap are skipped so a stray huge image file cannot
+   stall a scan. */
+const SCAN_HASH_MAX_BYTES = 512 * 1024 * 1024;
+function sha256File(filePath, sizeHint) {
+  if (typeof sizeHint === 'number' && sizeHint > SCAN_HASH_MAX_BYTES) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const crypto = require('crypto');
+      const fs = require('fs');
+      const hash = crypto.createHash('sha256');
+      const stream = fs.createReadStream(filePath);
+      stream.on('error', () => resolve(null));
+      stream.on('data', (chunk) => hash.update(chunk));
+      stream.on('end', () => resolve(hash.digest('hex')));
+    } catch (e) {
+      resolve(null);
+    }
+  });
+}
+async function attachScanHashes(files) {
+  for (const f of files) {
+    f.sha256 = await sha256File(f.path, f.size);
+  }
+}
+
 function scanUSB() {
   return new Promise((resolve) => {
     if (process.platform !== 'win32') {
@@ -84,8 +114,9 @@ function scanUSB() {
             name: String(f.name || ''),
             size: Number(f.size) || 0,
             mtime: String(f.mtime || ''),
+            sha256: null,
           }));
-          resolve({ files, error: null });
+          attachScanHashes(files).then(() => resolve({ files, error: null }));
         } catch (e) {
           resolve({ files: [], error: 'parse-failed: ' + e.message });
         }

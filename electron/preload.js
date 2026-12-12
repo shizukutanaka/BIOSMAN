@@ -5,7 +5,9 @@
 //
 // API (all functions return promises):
 //   collectLocal()     -> collector text or null (Windows only).
-//   scanUSB()          -> { files: [{ drive, path, name, size, mtime }], error: string|null }
+//   scanUSB()          -> { files: [{ drive, path, name, size, mtime, sha256 }], error: string|null }
+//                         sha256 is the file's SHA-256 hex digest computed
+//                         in the main process (null when unavailable).
 //                         files is [] (with error null) when no removable
 //                         drive is present; error explains failures.
 //   fetchText(url)     -> { ok, status, text, error }
