@@ -202,6 +202,7 @@ table.scan th{color:var(--sub); font-size:12px}
 .scan-badge{margin-left:0; margin-top:5px; display:inline-block}
 .ver-input{width:120px; background:var(--bg2); color:var(--text); border:1px solid var(--line); border-radius:7px; padding:6px 8px; font-size:13px}
 .chip.graychip{background:#232a35; color:var(--gray)}
+.chip.badchip{background:#2c1215; color:var(--bad)}
 .cand-head{font-weight:800; font-size:15px; margin:14px 0 6px}
 .cand-row{display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:var(--bg2); border:1px solid var(--line); border-radius:10px; padding:9px 12px; margin-bottom:8px; font-size:13.5px}
 .cand-row .cand-ver{font-size:16px; font-weight:800; color:var(--accent)}
@@ -518,6 +519,11 @@ table.scan th{color:var(--sub); font-size:12px}
         </div>
       </div>
       <div class="field">
+        <label for="usHash" data-i18n="uFileHash"></label>
+        <input id="usHash" maxlength="128" placeholder="0123456789abcdef…">
+        <div class="hint" data-i18n="uFileHashHint"></div>
+      </div>
+      <div class="field">
         <label for="usDate" data-i18n="uPrepDate"></label>
         <input id="usDate" type="date">
       </div>
@@ -684,6 +690,8 @@ ja: {
   uBoardNone: "（未割当）",
   uFile: "入っている BIOS ファイル名",
   uFileHint: "USB のルートに入っているファイル名をそのまま書いてください。",
+  uFileHash: "ファイルの SHA-256",
+  uFileHashHint: "任意。ベンダーの公式ページに SHA-256 が載っていれば貼っておくと、USB 走査のときに実ファイルと自動で照合できます。スキャン結果から記録した場合は、実ファイルの値が自動で入ります。",
   uUsbVer: "入っている BIOS バージョン",
   uPrepDate: "準備した日",
   usbReady: "準備OK",
@@ -754,6 +762,11 @@ ja: {
   scanColMatch: "台帳との照合",
   scanColVer: "版数（編集可）",
   matchRecorded: "台帳に記録あり",
+  hashMatch: "SHA-256 一致",
+  hashMismatch: "SHA-256 不一致（台帳と別物）",
+  hashUnrecorded: "SHA-256 未記録",
+  hashUnknown: "SHA-256 判定不可",
+  hashInvalid: "SHA-256 の形式が正しくありません（16進数64文字で入力してください）。",
   matchCandidate: "候補ボード",
   matchUnknown: "未判定",
   matchFlash: "Flashback 名（{vendor}）",
@@ -899,6 +912,8 @@ en: {
   uBoardNone: "(unassigned)",
   uFile: "BIOS file name on the drive",
   uFileHint: "Write the exact file name sitting in the root of the USB drive.",
+  uFileHash: "File SHA-256",
+  uFileHashHint: "Optional. If the vendor's official page publishes a SHA-256 for the file, paste it here and USB scans will verify the actual file against it. When recording from a scan, the real file's hash is filled in automatically.",
   uUsbVer: "BIOS version on the drive",
   uPrepDate: "Prepared on",
   usbReady: "Ready",
@@ -969,6 +984,11 @@ en: {
   scanColMatch: "Registry match",
   scanColVer: "Version (editable)",
   matchRecorded: "Already recorded",
+  hashMatch: "SHA-256 match",
+  hashMismatch: "SHA-256 mismatch (different file)",
+  hashUnrecorded: "SHA-256 not recorded",
+  hashUnknown: "SHA-256 unavailable",
+  hashInvalid: "That is not a valid SHA-256 hash (enter 64 hex characters).",
   matchCandidate: "Candidate board(s)",
   matchUnknown: "Undetermined",
   matchFlash: "Flashback name ({vendor})",
@@ -1112,6 +1132,16 @@ function fmtDateTime(iso){
 /* ---------- version comparison (natural, approximate) ---------- */
 function normVer(v){
   return String(v == null ? "" : v).trim().replace(/^[vV](?=\d)/, "");
+}
+
+/* ---------- SHA-256 values ----------
+   Normalises a hash typed, pasted or read from storage to a lowercase
+   64-hex string; anything else becomes "" (treated as "not recorded").
+   Defined with the other value helpers because the USB form and the
+   registry cards (earlier script blocks) use it too. */
+function normSha256(v){
+  var s = String(v == null ? "" : v).replace(/[\s:]/g, "").toLowerCase();
+  return /^[0-9a-f]{64}$/.test(s) ? s : "";
 }
 function tokenizeVer(v){
   return normVer(v).match(/\d+|\D+/g) || [];
@@ -1349,6 +1379,8 @@ function renderUsbCard(u){
   h += "</div>";
   h += '<div class="ver-box"><div class="k">' + esc(t("uUsbVer")) + '</div><div class="v">' + esc(normVer(u.biosVer) || t("unrecorded")) + "</div>";
   h += "</div></div>";
+  var fh = normSha256(u.fileHash);
+  if(fh) h += '<div class="scan-path">SHA-256: ' + esc(fh) + "</div>";
   if(b){
     var basis = t("usbBasis")
       .replace("{board}", b.machine + " / " + b.model)
@@ -1706,6 +1738,7 @@ function openUsbForm(prefill){
     if(prefill.fat32) document.getElementById("usFat32").value = prefill.fat32;
     if(prefill.boardId != null) fillBoardSelect(document.getElementById("usBoard"), prefill.boardId);
     if(prefill.fileName != null) document.getElementById("usFile").value = prefill.fileName;
+    if(prefill.fileHash != null) document.getElementById("usHash").value = prefill.fileHash;
     if(prefill.biosVer != null) document.getElementById("usVer").value = prefill.biosVer;
     if(prefill.prepDate != null) document.getElementById("usDate").value = prefill.prepDate;
     if(prefill.memo != null) document.getElementById("usMemo").value = prefill.memo;
@@ -1717,12 +1750,19 @@ function submitUsbForm(ev){
   ev.preventDefault();
   if(!Array.isArray(state.usbs)) state.usbs = [];
   var id = document.getElementById("usId").value;
+  var hashRaw = document.getElementById("usHash").value;
+  var fileHash = normSha256(hashRaw);
+  if(String(hashRaw || "").trim() && !fileHash){
+    alert(t("hashInvalid"));
+    return;
+  }
   var data = {
     name: document.getElementById("usName").value.trim(),
     capacity: document.getElementById("usCapacity").value.trim(),
     fat32: document.getElementById("usFat32").value === "yes" ? "yes" : "no",
     boardId: document.getElementById("usBoard").value,
     fileName: document.getElementById("usFile").value.trim(),
+    fileHash: fileHash,
     biosVer: document.getElementById("usVer").value.trim(),
     prepDate: document.getElementById("usDate").value,
     memo: document.getElementById("usMemo").value.trim()
@@ -1963,6 +2003,21 @@ function estimateVersion(name){
   return "";
 }
 
+/* ---------- SHA-256 verification of a scanned file ----------
+   The registry can carry a file's SHA-256 (computed by the desktop
+   shell during a scan, or pasted from the vendor's official page).
+   A scan then verifies the file actually on the drive against it —
+   the payload check fwupd/LVFS perform before trusting a firmware
+   file. Registry entries without a hash (everything recorded before
+   hashes existed) keep working unchanged; they are "unrecorded". */
+function hashStatusFor(usb, file){
+  var rec = normSha256(usb && usb.fileHash);
+  if(!rec) return "unrecorded";
+  var actual = normSha256(file && file.sha256);
+  if(!actual) return "unknown";
+  return rec === actual ? "match" : "mismatch";
+}
+
 /* ---------- matching a scanned file against the registry ---------- */
 function flashVendorFor(name){
   var lower = String(name || "").toLowerCase();
@@ -1980,7 +2035,7 @@ function matchScanFile(f){
     if(!rec && u.fileName && u.fileName.toLowerCase() === lower) rec = u;
   });
   if(rec){
-    return { type: "recorded", usb: rec, board: rec.boardId ? findBoard(rec.boardId) : null, candidates: [], flashVendor: flashVendorFor(f.name) };
+    return { type: "recorded", usb: rec, board: rec.boardId ? findBoard(rec.boardId) : null, candidates: [], flashVendor: flashVendorFor(f.name), hashStatus: hashStatusFor(rec, f) };
   }
   var fv = flashVendorFor(f.name);
   var cand = [];
@@ -2008,6 +2063,10 @@ function matchCellHtml(r){
     if(m.board) h += '<div class="scan-sub">' + esc(m.board.machine + " — " + m.board.model) + "</div>";
     else if(m.usb) h += '<div class="scan-sub">' + esc(m.usb.name) + "</div>";
     if(m.usb) h += '<div><span class="badge ' + usbStatus(m.usb) + ' scan-badge">' + esc(usbStatusLabel(usbStatus(m.usb))) + "</span></div>";
+    if(m.hashStatus === "match") h += '<div><span class="chip scan-badge">' + esc(t("hashMatch")) + "</span></div>";
+    else if(m.hashStatus === "mismatch") h += '<div><span class="chip badchip scan-badge">' + esc(t("hashMismatch")) + "</span></div>";
+    else if(m.hashStatus === "unrecorded") h += '<div><span class="chip graychip scan-badge">' + esc(t("hashUnrecorded")) + "</span></div>";
+    else if(m.hashStatus === "unknown") h += '<div><span class="chip graychip scan-badge">' + esc(t("hashUnknown")) + "</span></div>";
     return h;
   }
   if(m.type === "candidates"){
@@ -2401,9 +2460,13 @@ document.getElementById("scanList").addEventListener("click", function(ev){
     prefill.fat32 = u.fat32;
     prefill.memo = u.memo;
     prefill.boardId = u.boardId || "";
+    /* A fresh scan hash replaces the recorded one (that is the point of
+       recording from the scan); without one, keep what is recorded. */
+    prefill.fileHash = normSha256(r.file.sha256) || normSha256(u.fileHash);
   }else{
     prefill.name = t("scanUsbName").replace("{drive}", r.file.drive || "USB");
     prefill.memo = r.file.path || "";
+    prefill.fileHash = normSha256(r.file.sha256);
     if(r.match.type === "candidates" && r.match.candidates.length === 1) prefill.boardId = r.match.candidates[0].id;
   }
   openUsbForm(prefill);

@@ -151,6 +151,62 @@ section('asus', ['parseAsusBiosResponse'], () => {
     'usb scan: scanner covers the ASRock Flashback file extension taught by the guide');
 }
 
+/* ---------------- SHA-256 file verification ---------------- */
+{
+  const hashSandbox = { console };
+  vm.createContext(hashSandbox);
+  let hashReady = true;
+  for (const name of ['normSha256', 'hashStatusFor', 'flashVendorFor', 'matchScanFile', 'sanitizeImportData']) {
+    const src = extractFn(scripts, name);
+    if (!src) { hashReady = false; break; }
+    vm.runInContext(src, hashSandbox);
+  }
+  if (!hashReady) {
+    skip++;
+    console.log('SKIP-ABSENT [hash] needs normSha256, hashStatusFor, flashVendorFor, matchScanFile, sanitizeImportData');
+  } else {
+    const H = hashSandbox;
+    const HASH_A = 'a'.repeat(64);
+    const HASH_B = 'b'.repeat(64);
+    ok(H.normSha256(HASH_A) === HASH_A, 'sha256: lowercase hex passes through');
+    ok(H.normSha256('A'.repeat(64)) === HASH_A, 'sha256: uppercase is normalised to lowercase');
+    ok(H.normSha256(' ' + HASH_A.slice(0, 32) + ' ' + HASH_A.slice(32) + ' ') === HASH_A, 'sha256: embedded spaces are stripped');
+    ok(H.normSha256('xyz') === '', 'sha256: short non-hex input is rejected');
+    ok(H.normSha256('g'.repeat(64)) === '', 'sha256: non-hex 64-char input is rejected');
+    ok(H.normSha256('a'.repeat(63)) === '', 'sha256: 63-char input is rejected');
+    ok(H.normSha256(null) === '' && H.normSha256(undefined) === '', 'sha256: null/undefined become empty');
+    ok(H.hashStatusFor({ fileHash: HASH_A }, { sha256: HASH_A }) === 'match', 'sha256 status: equal hashes match');
+    ok(H.hashStatusFor({ fileHash: HASH_A }, { sha256: HASH_B }) === 'mismatch', 'sha256 status: different hashes mismatch');
+    ok(H.hashStatusFor({}, { sha256: HASH_A }) === 'unrecorded', 'sha256 status: legacy entry without a hash is unrecorded');
+    ok(H.hashStatusFor({ fileHash: 'not-a-hash' }, { sha256: HASH_A }) === 'unrecorded', 'sha256 status: invalid recorded hash counts as unrecorded');
+    ok(H.hashStatusFor({ fileHash: HASH_A }, {}) === 'unknown', 'sha256 status: missing scan hash is unknown, not a mismatch');
+    ok(H.hashStatusFor({ fileHash: HASH_A.toUpperCase() }, { sha256: HASH_A }) === 'match', 'sha256 status: recorded uppercase hash still matches');
+    H.state = { usbs: [{ id: 'u1', fileName: 'TEST.CAP', fileHash: HASH_A, boardId: '' }], boards: [] };
+    H.findBoard = () => null;
+    H.t = () => ({});
+    const m1 = H.matchScanFile({ name: 'test.cap', sha256: HASH_A });
+    ok(m1.type === 'recorded' && m1.hashStatus === 'match', 'sha256 match: scan match exposes a matching hash status');
+    const m2 = H.matchScanFile({ name: 'test.cap', sha256: HASH_B });
+    ok(m2.type === 'recorded' && m2.hashStatus === 'mismatch', 'sha256 match: scan match exposes a mismatching hash status');
+    H.state.usbs[0] = { id: 'u1', fileName: 'TEST.CAP', boardId: '' };
+    const m3 = H.matchScanFile({ name: 'test.cap', sha256: HASH_A });
+    ok(m3.type === 'recorded' && m3.hashStatus === 'unrecorded', 'sha256 match: legacy entry reports unrecorded, keeping old data valid');
+    H.uid = () => 'bx';
+    const imp = H.sanitizeImportData({ boards: [], usbs: [{ id: 'u9', fileName: 'A.CAP', fileHash: HASH_A }, { id: 'u8', fileName: 'B.CAP' }] });
+    ok(imp && imp.usbs[0].fileHash === HASH_A && !('fileHash' in imp.usbs[1]),
+      'sha256 import: recorded hashes are preserved, hash-less entries stay hash-less');
+  }
+}
+{
+  // Script blocks run in order at page load, and the first render happens
+  // before the PC-bridge block is parsed: a helper used by the registry
+  // cards or the USB form must not be defined only in a later block.
+  const blockOf = (needle) => scriptBlocks.findIndex(s => s.includes(needle));
+  const hashBlock = blockOf('function normSha256(');
+  ok(hashBlock >= 0 && hashBlock <= blockOf('function renderUsbCard(') && hashBlock <= blockOf('function submitUsbForm('),
+    'sha256 order: normSha256 is defined no later than the blocks that call it during initial render');
+}
+
 /* ---------------- CIM property scoping ---------------- */
 {
   const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8');
@@ -690,11 +746,43 @@ async function testFetchTextGuard() {
     'fetch guard: redirect between public pages still works');
 }
 
+async function testSha256File() {
+  const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8');
+  const src = extractFn(mainSrc, 'sha256File');
+  ok(!!src, 'sha256 main: sha256File is defined in the desktop shell');
+  if (!src) return;
+  const ctx = vm.createContext({ require, Promise, console });
+  vm.runInContext('const SCAN_HASH_MAX_BYTES = 512 * 1024 * 1024;', ctx);
+  vm.runInContext(src, ctx);
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'biosman-hash-'));
+  try {
+    const f1 = path.join(dir, 'a.bin');
+    fs.writeFileSync(f1, 'abc');
+    ok(await ctx.sha256File(f1, 3) === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      'sha256 main: hashes file contents (known vector for "abc")');
+    const f2 = path.join(dir, 'empty.bin');
+    fs.writeFileSync(f2, '');
+    ok(await ctx.sha256File(f2, 0) === 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      'sha256 main: empty file hashes to the well-known empty digest');
+    ok(await ctx.sha256File(path.join(dir, 'missing.bin'), 10) === null,
+      'sha256 main: unreadable file fails soft to null');
+    ok(await ctx.sha256File(f1, 513 * 1024 * 1024) === null,
+      'sha256 main: files above the scan cap are skipped');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  ok(/attachScanHashes\(files\)/.test(mainSrc) && /f\.sha256 = await sha256File/.test(mainSrc),
+    'sha256 main: scan results carry the computed hash');
+}
+
 Promise.resolve()
   .then(() => testLocalCollector())
   .catch(error => ok(false, 'local collector: ' + error.stack))
   .then(() => testFetchTextGuard())
   .catch(error => ok(false, 'fetch guard: ' + error.stack))
+  .then(() => testSha256File())
+  .catch(error => ok(false, 'sha256 main: ' + error.stack))
   .finally(() => {
     console.log(`${pass} pass / ${fail} fail / ${skip} skipped-absent`);
     process.exitCode = fail ? 1 : 0;
