@@ -550,7 +550,8 @@ async function testFetchTextGuard() {
     ['https://example.com/jump-local', { status: 302, headers: { location: 'http://127.0.0.1:8765/admin' }, body: '' }],
     ['https://example.com/jump-public', { status: 302, headers: { location: 'https://example.com/bios' }, body: '' }],
     ['http://[64:ff9b:1::808:808]/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
-    ['http://[2001:1::4]/', { status: 200, headers: {}, body: 'BIOS PAGE' }]
+    ['http://[2001:1::4]/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
+    ['http://192.31.197.1/', { status: 200, headers: {}, body: 'BIOS PAGE' }]
   ]);
   const dnsTable = {
     'example.com': [{ address: '93.184.216.34', family: 4 }],
@@ -643,6 +644,9 @@ async function testFetchTextGuard() {
     'http://[64:ff9b::a9fe:a9fe]/',
     'http://[64:ff9b:1::a9fe:a9fe]/',
     'http://[2002:7f00:1::]/',
+    'http://192.31.196.1/',
+    'http://192.52.193.1/',
+    'http://192.175.48.1/',
     'https://100.64.3.4/',
     'https://172.16.5.4/',
     'http://localhost../',
@@ -669,6 +673,11 @@ async function testFetchTextGuard() {
   const afterAnycast = await fetchText(null, 'http://[2001:1::4]/');
   ok(afterAnycast && afterAnycast.ok === true && afterAnycast.text === 'BIOS PAGE' && requested.length === 1,
     'fetch guard: 2001:1::/48 is not blanket-blocked beyond its registered anycast addresses');
+
+  requested.length = 0;
+  const adjacent = await fetchText(null, 'http://192.31.197.1/');
+  ok(adjacent && adjacent.ok === true && adjacent.text === 'BIOS PAGE' && requested.length === 1,
+    'fetch guard: addresses adjacent to the AS112 /24 are not blanket-blocked');
 
   requested.length = 0;
   const hopBlocked = await fetchText(null, 'https://example.com/jump-local');
