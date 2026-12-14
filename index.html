@@ -639,6 +639,7 @@ ja: {
   statusUnknown: "未確認",
   actOfficial: "公式ページ",
   actUpdate: "更新した",
+  updateNotNewer: "対象の版は現在の版より新しくないため、更新として記録できません。",
   actEdit: "編集",
   actHistory: "履歴",
   actDelete: "削除",
@@ -717,6 +718,7 @@ ja: {
   guideFileNameLabel: "使うファイル名",
   guideTargetVer: "入れるバージョン: {ver}",
   guideNoLatest: "このボードは「最新と知っているバージョン」が未記録です。先に公式ページで最新版を確認し、ボードの記録に最新バージョンを入れてから準備してください。",
+  guideRegression: "記録されている最新版 {latest} は現在の版 {cur} より古いため、この内容では USB を準備できません。ボード記録を確認してください。",
   guideStepsTitle: "共通の手順",
   guideNote: "ここに示すのは一般的な規則です。ファイル名や手順は機種で異なる場合があります。最終確認は必ずマザーボードのマニュアルで行ってください。",
   guideRecordBtn: "この内容で USB を準備したとして記録する",
@@ -861,6 +863,7 @@ en: {
   statusUnknown: "Unknown",
   actOfficial: "Official page",
   actUpdate: "Mark updated",
+  updateNotNewer: "The target version is not newer than the current one, so it cannot be recorded as an update.",
   actEdit: "Edit",
   actHistory: "History",
   actDelete: "Delete",
@@ -939,6 +942,7 @@ en: {
   guideFileNameLabel: "File name to use",
   guideTargetVer: "Version to put on the drive: {ver}",
   guideNoLatest: "This board has no \"latest known version\" recorded. Check the official page for the newest release and record it on the board first, then prepare the USB.",
+  guideRegression: "The recorded latest version {latest} is older than the current version {cur}, so a USB cannot be prepared from it. Check the board record.",
   guideStepsTitle: "Common steps",
   guideNote: "These are general rules; file names and steps can differ by model. Always confirm with your motherboard manual before flashing.",
   guideRecordBtn: "Record a USB prepared this way",
@@ -1171,6 +1175,13 @@ function boardStatus(b){
   var c = cmpVer(b.curVer || "", b.latestVer);
   return c < 0 ? "update" : "latest";
 }
+function updateTargetAllowed(b){
+  if(!b || !normVer(b.latestVer)) return false;
+  return !normVer(b.curVer) || cmpVer(b.latestVer, b.curVer) > 0;
+}
+function usbTargetRegression(b){
+  return !!(b && normVer(b.curVer) && normVer(b.latestVer) && cmpVer(b.latestVer, b.curVer) < 0);
+}
 /* Revision display: stored verbatim (users and the collector may write
    "1.0" or "Rev 1.0"); shown canonically as "Rev X" without doubling. */
 function revDisp(rev){
@@ -1191,6 +1202,7 @@ function usbStatus(u){
   if(!b) return "orphan";
   if(!normVer(u.biosVer)) return "empty";
   if(!normVer(b.latestVer)) return "unknown";
+  if(usbTargetRegression(b)) return "stale";
   return cmpVer(u.biosVer, b.latestVer) < 0 ? "stale" : "ready";
 }
 function boardReadyUsb(b){
@@ -1315,7 +1327,7 @@ function renderCard(b){
   if(official){
     h += '<a class="btn small official-link" href="' + esc(official) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none; display:inline-block">' + esc(t("actOfficial")) + "</a>";
   }
-  if(normVer(b.latestVer)){
+  if(updateTargetAllowed(b)){
     h += '<button class="btn small" data-act="update">' + esc(t("actUpdate")) + "</button>";
   }
   h += '<button class="btn small" data-act="guide">' + esc(t("btnGuide")) + "</button>";
@@ -1485,7 +1497,10 @@ function refreshUpdateConfirm(){
 }
 function openUpdate(id){
   var b = findBoard(id);
-  if(!b || !normVer(b.latestVer)) return;
+  if(!updateTargetAllowed(b)){
+    if(b && normVer(b.latestVer)) alert(t("updateNotNewer"));
+    return;
+  }
   updateTargetId = id;
   document.getElementById("uBoardName").textContent = b.machine + " — " + b.model + (revDisp(b.revision) ? " (" + revDisp(b.revision) + ")" : "");
   document.getElementById("uFrom").textContent = normVer(b.curVer) || t("unrecorded");
@@ -1501,6 +1516,12 @@ function closeUpdate(){ document.getElementById("updateModal").classList.remove(
 function confirmUpdate(){
   var b = findBoard(updateTargetId);
   if(!b) return;
+  if(!updateTargetAllowed(b)){
+    alert(t("updateNotNewer"));
+    closeUpdate();
+    render();
+    return;
+  }
   var from = b.curVer || "";
   var to = b.latestVer || "";
   var entry = {
@@ -1803,6 +1824,7 @@ function renderGuide(){
   }
   var vendor = b.vendor || "Other";
   var fname = guideFileNameFor(vendor);
+  var regression = usbTargetRegression(b);
   var h = "";
   h += '<div class="guide-rule"><div style="font-weight:700">' + esc(t("guideRuleTitle").replace("{vendor}", vendor)) + "</div>";
   h += "<div>" + esc(guideRuleFor(vendor)) + "</div>";
@@ -1814,6 +1836,10 @@ function renderGuide(){
   h += "</div>";
   if(!normVer(b.latestVer)){
     h += '<div class="guide-note">' + esc(t("guideNoLatest")) + "</div>";
+  }else if(regression){
+    h += '<div class="guide-note">' + esc(t("guideRegression")
+      .replace("{cur}", normVer(b.curVer))
+      .replace("{latest}", normVer(b.latestVer))) + "</div>";
   }
   h += '<div style="font-weight:700; margin-bottom:4px">' + esc(t("guideStepsTitle")) + "</div>";
   h += '<ol class="guide-steps">';
@@ -1822,7 +1848,7 @@ function renderGuide(){
   h += '<div class="guide-note">' + esc(t("waitNote")) + "</div>";
   h += '<div class="guide-note">' + esc(t("guideNote")) + "</div>";
   body.innerHTML = h;
-  recordBtn.disabled = !normVer(b.latestVer);
+  recordBtn.disabled = !normVer(b.latestVer) || regression;
 }
 function openGuide(boardId){
   var sel = document.getElementById("gBoard");
@@ -1840,6 +1866,12 @@ function guideRecord(){
   var sel = document.getElementById("gBoard");
   var b = sel.value ? findBoard(sel.value) : null;
   if(!b || !normVer(b.latestVer)) return;
+  if(usbTargetRegression(b)){
+    alert(t("guideRegression")
+      .replace("{cur}", normVer(b.curVer))
+      .replace("{latest}", normVer(b.latestVer)));
+    return;
+  }
   closeGuide();
   openUsbForm({
     boardId: b.id,
@@ -2153,6 +2185,7 @@ function checkUsbNewer(allowNotify){
     if(r.match.type === "recorded") b = r.match.board;
     else if(r.match.type === "candidates" && r.match.candidates.length === 1) b = r.match.candidates[0];
     if(!b || seenBoard[b.id]) return;
+    if(r.match.type === "recorded" && (r.match.hashStatus === "mismatch" || r.match.hashStatus === "unknown")) return;
     var ver = rowVersion(r, idx);
     if(!normVer(ver) || !normVer(b.curVer)) return;
     if(cmpVer(ver, b.curVer) > 0){
