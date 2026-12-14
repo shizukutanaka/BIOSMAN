@@ -499,6 +499,98 @@ function makeImportTestSandbox() {
     'import: generated usb ids that collide with an existing id are regenerated');
 }
 
+
+/* ---------------- minimum-version guard ---------------- */
+{
+  const guardSandbox = { console };
+  vm.createContext(guardSandbox);
+  let guardReady = true;
+  for (const name of ['normVer', 'tokenizeVer', 'cmpVer', 'updateTargetAllowed', 'usbTargetRegression', 'usbStatus']) {
+    const src = extractFn(scripts, name);
+    if (!src) { guardReady = false; break; }
+    vm.runInContext(src, guardSandbox);
+  }
+  if (!guardReady) {
+    skip++;
+    console.log('SKIP-ABSENT [version-guard] needs normVer, tokenizeVer, cmpVer, updateTargetAllowed, usbTargetRegression, usbStatus');
+  } else {
+    const G = guardSandbox;
+    ok(G.updateTargetAllowed({ curVer: '3001', latestVer: '4004' }) === true,
+      'version guard: a newer target is allowed');
+    ok(G.updateTargetAllowed({ curVer: '4004', latestVer: '4004' }) === false,
+      'version guard: the same version is not an update target');
+    ok(G.updateTargetAllowed({ curVer: '4004', latestVer: '3001' }) === false,
+      'version guard: an older target is blocked');
+    ok(G.updateTargetAllowed({ curVer: '', latestVer: '4004' }) === true,
+      'version guard: an unrecorded current version cannot prove regression');
+    ok(G.updateTargetAllowed({ curVer: '4004', latestVer: '' }) === false,
+      'version guard: an empty target is blocked');
+    ok(G.usbTargetRegression({ curVer: '4004', latestVer: '3001' }) === true,
+      'version guard: USB preparation with an older target is a regression');
+    ok(G.usbTargetRegression({ curVer: '4004', latestVer: '4004' }) === false,
+      'version guard: USB preparation with the same version is not a regression');
+    ok(G.usbTargetRegression({ curVer: '', latestVer: '3001' }) === false,
+      'version guard: USB preparation is not a regression when current is unrecorded');
+    G.state = { boards: [{ id: 'b-regression', curVer: '4004', latestVer: '3001' }] };
+    G.findBoard = id => G.state.boards.find(b => b.id === id);
+    ok(G.usbStatus({ boardId: 'b-regression', biosVer: '3001' }) === 'stale',
+      'version guard: a USB matching only an older recorded latest version is not ready');
+    const guideRecordSrc = extractFn(scripts, 'guideRecord') || '';
+    const renderGuideSrc = extractFn(scripts, 'renderGuide') || '';
+    ok(guideRecordSrc.includes('usbTargetRegression') && renderGuideSrc.includes('usbTargetRegression'),
+      'version guard: USB preparation UI and recording both consult the regression guard');
+  }
+}
+
+/* ---------------- SHA-256 mismatch blocks the newer-file path ---------------- */
+{
+  const scanNotifications = [];
+  const scanSandbox = {
+    console,
+    document: { querySelector: () => null },
+    scanResults: [],
+    newVerFindings: [],
+    pcNotify: function(key, title, body) { scanNotifications.push({ key, title, body }); },
+    t: key => key
+  };
+  vm.createContext(scanSandbox);
+  let scanGuardReady = true;
+  for (const name of ['normVer', 'tokenizeVer', 'cmpVer', 'rowVersion', 'checkUsbNewer']) {
+    const src = extractFn(scripts, name);
+    if (!src) { scanGuardReady = false; break; }
+    vm.runInContext(src, scanSandbox);
+  }
+  if (!scanGuardReady) {
+    skip++;
+    console.log('SKIP-ABSENT [scan-guard] needs normVer, tokenizeVer, cmpVer, rowVersion, checkUsbNewer');
+  } else {
+    const S = scanSandbox;
+    const mismatchBoard = { id: 'b-mismatch', curVer: '3001', machine: 'Mismatch PC', model: 'Board M' };
+    const matchBoard = { id: 'b-match', curVer: '3001', machine: 'Match PC', model: 'Board N' };
+    const staleBoard = { id: 'b-stale', curVer: '4004', machine: 'Stale PC', model: 'Board O' };
+    const unknownBoard = { id: 'b-unknown', curVer: '3001', machine: 'Unknown PC', model: 'Board P' };
+    S.scanResults = [
+      { file: { name: 'BAD.CAP' }, est: '4004', match: { type: 'recorded', board: mismatchBoard,
+        usb: { biosVer: '4004' }, candidates: [], hashStatus: 'mismatch' } },
+      { file: { name: 'GOOD.CAP' }, est: '4004', match: { type: 'recorded', board: matchBoard,
+        usb: { biosVer: '4004' }, candidates: [], hashStatus: 'match' } },
+      { file: { name: 'OLD.CAP' }, est: '3001', match: { type: 'recorded', board: staleBoard,
+        usb: { biosVer: '3001' }, candidates: [], hashStatus: 'match' } },
+      { file: { name: 'UNREADABLE.CAP' }, est: '4004', match: { type: 'recorded', board: unknownBoard,
+        usb: { biosVer: '4004' }, candidates: [], hashStatus: 'unknown' } }
+    ];
+    S.checkUsbNewer(true);
+    ok(S.newVerFindings.length === 1 && S.newVerFindings[0].boardId === 'b-match',
+      'scan guard: a hash mismatch does not become a newer-version finding');
+    ok(scanNotifications.length === 1 && scanNotifications[0].key.indexOf('usb|b-match|') === 0,
+      'scan guard: a hash mismatch is not notified as a usable newer file');
+    ok(!S.newVerFindings.some(f => f.boardId === 'b-stale'),
+      'scan guard: an older-or-equal USB version is not a newer-version finding');
+    ok(!S.newVerFindings.some(f => f.boardId === 'b-unknown'),
+      'scan guard: a recorded hash that cannot be verified does not become a newer-version finding');
+  }
+}
+
 /* ---------------- same-PC collector ---------------- */
 async function testLocalCollector() {
   const sample = 'BASEBOARD_MANUFACTURER=Micro-Star International\r\nBASEBOARD_PRODUCT=Test Board\r\n' +
@@ -744,6 +836,33 @@ async function testFetchTextGuard() {
   const hopOk = await fetchText(null, 'https://example.com/jump-public');
   ok(hopOk && hopOk.ok === true && hopOk.text === 'BIOS PAGE' && requested.length === 2,
     'fetch guard: redirect between public pages still works');
+
+  const flakyUrl = 'https://example.com/flaky';
+  routes.set(flakyUrl, { status: 503, headers: {}, body: '' });
+  requested.length = 0;
+  const flakyStarted = Date.now();
+  const flakyPending = fetchText(null, flakyUrl);
+  setTimeout(() => routes.set(flakyUrl, { status: 200, headers: {}, body: 'BIOS PAGE' }), 20);
+  const recovered = await flakyPending;
+  const flakyElapsed = Date.now() - flakyStarted;
+  ok(recovered && recovered.ok === true && recovered.text === 'BIOS PAGE' && requested.length === 2,
+    'fetch retry: a transient 503 is retried after an interval and can recover');
+  ok(flakyElapsed >= 500,
+    'fetch retry: the retry is separated by an interval rather than immediate repetition');
+
+  const downUrl = 'https://example.com/down';
+  routes.set(downUrl, { status: 503, headers: {}, body: '' });
+  requested.length = 0;
+  const down = await fetchText(null, downUrl);
+  ok(down && down.ok === false && down.error === 'http-503' && requested.length === 3,
+    'fetch retry: retries stop at the bounded attempt count');
+
+  const missingUrl = 'https://example.com/missing';
+  routes.set(missingUrl, { status: 404, headers: {}, body: '' });
+  requested.length = 0;
+  const missing = await fetchText(null, missingUrl);
+  ok(missing && missing.ok === false && missing.error === 'http-404' && requested.length === 1,
+    'fetch retry: a permanent 404 is not retried');
 }
 
 async function testSha256File() {

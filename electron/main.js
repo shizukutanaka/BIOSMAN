@@ -307,7 +307,7 @@ async function hostAllowed(hostname) {
   return records.every(rec => ipBlocked(rec.address) === false);
 }
 
-function fetchText(url) {
+function fetchTextOnce(url) {
   return new Promise((resolve) => {
     let parsed;
     try { parsed = new URL(url); } catch (e) {
@@ -377,6 +377,28 @@ function fetchText(url) {
       resolve({ ok: false, status: 0, text: '', error: 'fetch-failed: ' + e.message });
     });
   });
+}
+
+const FETCH_MAX_ATTEMPTS = 3;
+const FETCH_RETRY_BASE_MS = 600;
+function fetchRetryable(result) {
+  if (!result || result.ok) return false;
+  if (result.status === 408 || result.status === 429 || (result.status >= 500 && result.status <= 599)) return true;
+  return result.status === 0 && typeof result.error === 'string' &&
+    /^(request-error|response-error|fetch-failed):/.test(result.error);
+}
+async function fetchText(url) {
+  let result = { ok: false, status: 0, text: '', error: 'not-started' };
+  for (let attempt = 0; attempt < FETCH_MAX_ATTEMPTS; attempt++) {
+    try {
+      result = await fetchTextOnce(url);
+    } catch (e) {
+      result = { ok: false, status: 0, text: '', error: 'fetch-failed: ' + ((e && e.message) || e) };
+    }
+    if (!fetchRetryable(result) || attempt + 1 >= FETCH_MAX_ATTEMPTS) break;
+    await new Promise((resolve) => setTimeout(resolve, FETCH_RETRY_BASE_MS * Math.pow(2, attempt)));
+  }
+  return result;
 }
 
 function registerBridge() {

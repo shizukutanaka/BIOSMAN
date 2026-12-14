@@ -12,18 +12,18 @@
 | ボードの追加・編集 | ヘッダー `#btnAdd`、または空状態の `#btnAddFirst` → `#boardModal` | `openBoardForm()`, `submitBoardForm()`, `#boardForm`, `#fMachine`, `#fVendor`, `#fModel`, `#fRevision`, `#fCurVer`, `#fLatestVer` | 必須はマシン名とモデル名。ベンダー既定値は ASUS。 |
 | ボードの削除 | ボードカードの「削除」ボタン（`data-act="del"`） | `#boardList` のクリックハンドラ、`findBoard()` | 確認後に削除。紐付く USB 記録は削除せず `boardId` を空にする。 |
 | BIOS 状態判定と公式ページリンク | ボードカードに自動表示。公式ページはカードのリンク（`.official-link`） | `normVer()`, `tokenizeVer()`, `cmpVer()`, `VENDOR_LINKS`, `renderVendorLinks()`, `#fDlUrl` | 新旧比較は数字と文字を分ける自然順の近似。ボード個別 URL が無ければベンダーのダウンロードセンター。 |
-| BIOS 更新の記録（安全チェックリスト付き） | ボードカードの「更新した」（`data-act="update"`）→ `#updateModal` | `buildChecklist()`, `openUpdate()`, `refreshUpdateConfirm()`, `confirmUpdate()`, `#uChecklist`, `#uMethod`, `#uDate`, `#uNote`, `#btnUpdateConfirm` | チェック 7 項目を全て入れるまで確定不能。確定すると履歴へ追加し、現在バージョンを最新と知っているバージョンへ更新。 |
+| BIOS 更新の記録（安全チェックリスト付き） | ボードカードの「更新した」（`data-act="update"`）→ `#updateModal` | `buildChecklist()`, `openUpdate()`, `refreshUpdateConfirm()`, `confirmUpdate()`, `updateTargetAllowed()`, `#uChecklist`, `#uMethod`, `#uDate`, `#uNote`, `#btnUpdateConfirm` | チェック 7 項目を全て入れるまで確定不能。確定すると履歴へ追加し、現在バージョンを最新と知っているバージョンへ更新。対象版が現在版以下のときは更新記録を開かず・確定しない。 |
 | 更新履歴の表示 | ボードカードの「履歴」（`data-act="history"`） | `openHistory`, `renderCard()` 内の `[data-history]` | 新しい履歴を上に表示。件数はボタン表示に出る。 |
 | 復旧手段の記録・表示 | ボード追加・編集フォーム内の復旧手段欄 | `#fFlashback`, `#fDualBios`, `#fRecoveryNote`, `revDisp()`, `[data-recovery]` | Flashback 有無、デュアル BIOS 有無、復旧手順メモをボード単位で記録。 |
 | PC 情報の貼り付け取り込み | ツールバー `#btnImportOpen`、または空状態の `#btnImportFirst` → `#importModal` | `parseCollected()`, `doParseImport()`, `openCollectedBoardForm()`, `#importMachine`, `#importText`, `#btnImportParse` | `KEY=VALUE` 形式の収集テキストを解析し、保存前確認用のボードフォームを開く。 |
 | この PC の情報読み取り（実行ファイル版） | `#importModal` 内の `#btnCollectLocal` | `doCollectLocal()`, `collectLocal()`, `biosman:collectLocal`, `window.biosmanPC` | Windows だけ。`Win32_BaseBoard` / `Win32_BIOS` を読み、失敗時は貼り付け入力に残る。ブラウザ版ではボタンを隠す。 |
 | 収集バッチの書き出し | ヘッダー `#btnCollector` | `collectorBatText()`, `downloadCollector()` | `biosman-collect.bat` をダウンロード。実行すると `biosman-info.txt` を作る。バッチは ASCII・CRLF で `pause` を含む。 |
 | JSON 書き出し・読み込み | ヘッダー `#btnExport` / `#btnImportFileBtn`（隠し入力 `#fileImport`） | `exportJson()`, `importJsonFile()`, `sanitizeImportData()` | ファイル名は `biosman-data.json`。読み込みは既存台帳を置き換える。重複・欠損 ID は修復し、不正要素は落とす。 |
-| USB メモリ台帳の追加・編集・削除 | USB 台帳の `#btnAddUsb` / `#btnAddUsbFirst`、カードの編集・削除（`data-uact`） | `openUsbForm()`, `submitUsbForm()`, `findUsb()`, `usbStatus()`, `#usbForm`, `#usbList` | 状態は `ready` / `stale` / `empty` / `unknown` / `none` / `orphan` の 6 種。 |
-| USB 準備ガイドと準備済み記録 | USB 台帳の `#btnGuideOpen`、またはボードカードのガイド（`data-act="guide"`）→ `#guideModal` | `openGuide()`, `renderGuide()`, `guideRuleFor()`, `guideFileNameFor()`, `guideRecord()`, `#gBoard`, `#guideBody`, `#btnGuideRecord` | MSI=`MSI.ROM`、GIGABYTE=`GIGABYTE.bin`、ASRock=`PSPBIOS.IMG`、ASUS は BIOSRenamer 名。ガイドから USB フォームへ事前入力できる。 |
+| USB メモリ台帳の追加・編集・削除 | USB 台帳の `#btnAddUsb` / `#btnAddUsbFirst`、カードの編集・削除（`data-uact`） | `openUsbForm()`, `submitUsbForm()`, `findUsb()`, `usbStatus()`, `#usbForm`, `#usbList` | 状態は `ready` / `stale` / `empty` / `unknown` / `none` / `orphan` の 6 種。記録済み最新版が現在版より古いボードに対しては、その版に合う USB も `ready` にしない。 |
+| USB 準備ガイドと準備済み記録 | USB 台帳の `#btnGuideOpen`、またはボードカードのガイド（`data-act="guide"`）→ `#guideModal` | `openGuide()`, `renderGuide()`, `guideRuleFor()`, `guideFileNameFor()`, `guideRecord()`, `usbTargetRegression()`, `#gBoard`, `#guideBody`, `#btnGuideRecord` | MSI=`MSI.ROM`、GIGABYTE=`GIGABYTE.bin`、ASRock=`PSPBIOS.IMG`、ASUS は BIOSRenamer 名。ガイドから USB フォームへ事前入力できる。記録済み最新版が現在版より古い場合は準備記録へ進めない。 |
 | USB 実走査・台帳照合（実行ファイル版） | PC 連携パネルの `#btnScanUsb` | `doScanUsb()`, `scanUSB()`, `SCAN_PS`, `matchScanFile()`, `flashVendorFor()`, `estimateVersion()`, `#scanList`, `#scanMeta` | Windows のリムーバブルドライブを読み取り専用で走査。台帳記録・候補ボード・未判定を表示し、スキャン結果から USB 記録を開ける。ブラウザ版では無効。 |
-| SHA-256 による実ファイル照合 | USB フォーム `#usHash`、またはスキャン結果からの記録 | `normSha256()`, `hashStatusFor()`, `sha256File()`, `attachScanHashes()`, `#usHash` | 実行ファイル版の走査で実ファイルの SHA-256 を計算し、`match` / `mismatch` / `unrecorded` / `unknown` を表示。 |
-| 新しい版数の確認（実行ファイル版） | PC 連携パネルの `#btnCheckVer` | `doCheckVersions()`, `asusApiUrl()`, `parseAsusBiosResponse()`, `extractVersionCandidates()`, `#candidateList`, `#checkMeta` | ASUS は公式 API をモデル名で確認し、失敗時は登録済み公式 URL へ fallback する。その他は登録済み公式 URL の本文から候補抽出。候補の記録は人手。 |
+| SHA-256 による実ファイル照合 | USB フォーム `#usHash`、またはスキャン結果からの記録 | `normSha256()`, `hashStatusFor()`, `sha256File()`, `attachScanHashes()`, `#usHash` | 実行ファイル版の走査で実ファイルの SHA-256 を計算し、`match` / `mismatch` / `unrecorded` / `unknown` を表示。`mismatch` のファイル、および記録済みハッシュを検証できなかった `unknown` のファイルは新版判定・通知の経路に乗せない。 |
+| 新しい版数の確認（実行ファイル版） | PC 連携パネルの `#btnCheckVer` | `doCheckVersions()`, `asusApiUrl()`, `parseAsusBiosResponse()`, `extractVersionCandidates()`, `fetchText()`, `#candidateList`, `#checkMeta` | ASUS は公式 API をモデル名で確認し、失敗時は登録済み公式 URL へ fallback する。その他は登録済み公式 URL の本文から候補抽出。候補の記録は人手。一時的な取得失敗だけ上限 3 回・間隔つきで再試行する。 |
 | 候補の「最新として記録」 | `#candidateList` 内のボタン（`data-cact="record"`） | `renderCandidates()`、`#candidateList` のクリックハンドラ | 候補を `latestVer` に記録し、公開日があれば `latestDate` に入れる。自動記録はしない。 |
 | 新しい版数の通知（実行ファイル版） | USB 走査または版数確認の結果として自動表示 | `pcNotify()`, `renderNewVerBanner()`, `#newVerBanner`, `biosman:notify` | アプリ内バナーは推定値も表示。USB 走査由来の OS 通知は台帳記録済みの版数で確認できたものだけ。公式ページ/API の候補は候補検出時に通知される。 |
 | 言語切り替え | ヘッダー `#langSel` | `I18N`, `t()`, `applyI18n()` | 日本語 `ja` / 英語 `en`。選択は台帳データと一緒に保存。 |
@@ -66,7 +66,7 @@
 
 ### 2.3 更新記録まで: 登録済みボードの更新を履歴に残す
 
-前提: ボードに `latestVer` が記録済み。**設計上の値: 9 操作**（実機未検証）
+前提: ボードに現在版より新しい `latestVer` が記録済み。**設計上の値: 9 操作**（実機未検証）
 
 | # | 操作 | 識別子 |
 |---:|---|---|
@@ -78,7 +78,7 @@
 
 ### 2.4 USB 準備記録まで: ガイドから USB 台帳を作る
 
-前提: ボードに `latestVer` が記録済み。**設計上の値: 5 操作**（実機未検証）
+前提: ボードに現在版より古くない `latestVer` が記録済み。**設計上の値: 5 操作**（実機未検証）
 
 | # | 操作 | 識別子 |
 |---:|---|---|
@@ -127,6 +127,7 @@
 | USB 走査の深さ | ルート + 第 1 子フォルダ | `SCAN_PS` | それより深い場所は見ない。 |
 | USB 走査の既知拡張子 | 9 種 | `SCAN_PS` の `$exts` | `.cap` `.rom` `.bin` `.efi` `.fd` `.bio` `.hdr` `.wph` `.img`。このほか拡張子・ベース名の規則で BIOS らしさを判定。 |
 | USB 走査コマンド上限 | 30,000 ms / 8 MiB | `scanUSB()` の `timeout`, `maxBuffer` | PowerShell 実行の上限。 |
+| 版情報取得の再試行 | 最大 3 回 / 600 ms 起点の指数間隔 | `FETCH_MAX_ATTEMPTS`, `FETCH_RETRY_BASE_MS` | 408・429・5xx・ネットワーク失敗のみ。404 など恒久失敗とアドレス拒否は再試行しない。 |
 | SHA-256 計算のファイル上限 | 512 MiB（536,870,912 bytes） | `SCAN_HASH_MAX_BYTES` | スキャンで報告された `size` がこの値を超える場合はハッシュ `null` でスキップ。 |
 | 同 PC 読み取り上限 | 10,000 ms / 64 KiB | `collectLocal()` の `timeout`, `maxBuffer` | `Win32_BaseBoard` / `Win32_BIOS` が各 1 件で必須値が無い場合は失敗。 |
 | 公式ページ取得の本文上限 | 4 MiB（4,194,304 bytes） | `fetchText()` の `MAX_BYTES` | 超過分は切り捨て。 |
@@ -150,7 +151,7 @@
 node tests/run-tests.js
 ```
 
-このブランチ作成時の実測結果は `151 pass / 0 fail / 0 skipped-absent`（終了コード 0）。テストは版数比較、ASUS API 応答解析、USB スキャン拡張子、SHA-256、CIM プロパティ同期、保存破損時の退避、JSON 読み込み修復、同 PC 読み取り、fetch ガードを vm サンドボックスで検査する。
+このブランチ作成時の実測結果は `169 pass / 0 fail / 0 skipped-absent`（終了コード 0）。テストは版数比較、ASUS API 応答解析、USB スキャン拡張子、SHA-256、最低版ガード、CIM プロパティ同期、保存破損時の退避、JSON 読み込み修復、同 PC 読み取り、fetch ガードと再試行を vm サンドボックスで検査する。
 
 ### 4.3 識別子の再確認
 
