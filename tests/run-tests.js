@@ -746,7 +746,9 @@ async function testFetchTextGuard() {
     ['https://example.com/jump-public', { status: 302, headers: { location: 'https://example.com/bios' }, body: '' }],
     ['http://[64:ff9b:1::808:808]/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
     ['http://[2001:1::4]/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
-    ['http://192.31.197.1/', { status: 200, headers: {}, body: 'BIOS PAGE' }]
+    ['http://192.31.197.1/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
+    ['http://192.88.100.1/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
+    ['http://198.97.101.1/', { status: 200, headers: {}, body: 'BIOS PAGE' }]
   ]);
   const dnsTable = {
     'example.com': [{ address: '93.184.216.34', family: 4 }],
@@ -839,9 +841,12 @@ async function testFetchTextGuard() {
     'http://[64:ff9b::a9fe:a9fe]/',
     'http://[64:ff9b:1::a9fe:a9fe]/',
     'http://[2002:7f00:1::]/',
+    'http://[2002:c058:6301::]/',
     'http://192.31.196.1/',
     'http://192.52.193.1/',
+    'http://192.88.99.1/',
     'http://192.175.48.1/',
+    'http://198.97.100.1/',
     'https://100.64.3.4/',
     'https://172.16.5.4/',
     'http://localhost../',
@@ -873,6 +878,16 @@ async function testFetchTextGuard() {
   const adjacent = await fetchText(null, 'http://192.31.197.1/');
   ok(adjacent && adjacent.ok === true && adjacent.text === 'BIOS PAGE' && requested.length === 1,
     'fetch guard: addresses adjacent to the AS112 /24 are not blanket-blocked');
+
+  requested.length = 0;
+  const adjacent6to4 = await fetchText(null, 'http://192.88.100.1/');
+  ok(adjacent6to4 && adjacent6to4.ok === true && adjacent6to4.text === 'BIOS PAGE' && requested.length === 1,
+    'fetch guard: addresses adjacent to the deprecated 6to4 relay anycast /24 are not blanket-blocked');
+
+  requested.length = 0;
+  const adjacentAs112 = await fetchText(null, 'http://198.97.101.1/');
+  ok(adjacentAs112 && adjacentAs112.ok === true && adjacentAs112.text === 'BIOS PAGE' && requested.length === 1,
+    'fetch guard: addresses adjacent to the AS112 198.97.100.0/24 range are not blanket-blocked');
 
   requested.length = 0;
   const hopBlocked = await fetchText(null, 'https://example.com/jump-local');

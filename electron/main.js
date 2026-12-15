@@ -180,8 +180,10 @@ function ipBlocked(addr) {
     if (p === 192 && q === 168) return true;
     if (p === 192 && q === 31 && r === 196) return true;    // AS112
     if (p === 192 && q === 52 && r === 193) return true;    // AMT
+    if (p === 192 && q === 88 && r === 99) return true;     // 6to4 relay anycast, deprecated
     if (p === 192 && q === 175 && r === 48) return true;    // AS112 direct delegation
     if (p === 198 && (q === 18 || q === 19)) return true;   // benchmarking
+    if (p === 198 && q === 97 && r === 100) return true;    // AS112
     if (p === 198 && q === 51 && r === 100) return true;    // TEST-NET-2
     if (p === 203 && q === 0 && r === 113) return true;     // TEST-NET-3
     if (p >= 224) return true;                              // multicast + reserved
