@@ -591,6 +591,53 @@ function makeImportTestSandbox() {
   }
 }
 
+
+/* ---------------- SHA-256 mismatch confirmation before recording ---------------- */
+{
+  const gateMessages = [];
+  let gateAnswer = false;
+  const gateSandbox = {
+    console,
+    window: {
+      confirm(msg) { gateMessages.push(msg); return gateAnswer; }
+    },
+    t: key => '[' + key + '] {file}'
+  };
+  vm.createContext(gateSandbox);
+  const gateSrc = extractFn(scripts, 'confirmHashMismatchRecording');
+  if (!gateSrc) {
+    skip++;
+    console.log('SKIP-ABSENT [hash-record-gate] needs confirmHashMismatchRecording');
+  } else {
+    vm.runInContext(gateSrc, gateSandbox);
+    const mismatch = { file: { name: 'BAD.CAP' }, match: { type: 'recorded', hashStatus: 'mismatch' } };
+    gateAnswer = false;
+    ok(gateSandbox.confirmHashMismatchRecording(mismatch) === false,
+      'sha256 record gate: cancelling the mismatch confirmation stops scan-to-record');
+    ok(gateMessages.length === 1 && gateMessages[0].indexOf('[hashMismatchRecordConfirm]') === 0 &&
+      gateMessages[0].indexOf('BAD.CAP') >= 0,
+      'sha256 record gate: mismatch confirmation names the mismatched file');
+    gateAnswer = true;
+    ok(gateSandbox.confirmHashMismatchRecording(mismatch) === true,
+      'sha256 record gate: an explicit human confirmation can still adopt a verified replacement');
+    const callsAfterMismatch = gateMessages.length;
+    ok(gateSandbox.confirmHashMismatchRecording({ file: { name: 'GOOD.CAP' }, match: { type: 'recorded', hashStatus: 'match' } }) === true &&
+      gateMessages.length === callsAfterMismatch,
+      'sha256 record gate: matching files do not prompt again');
+    ok(gateSandbox.confirmHashMismatchRecording({ file: { name: 'NEW.CAP' }, match: { type: 'candidates', hashStatus: 'mismatch' } }) === true &&
+      gateMessages.length === callsAfterMismatch,
+      'sha256 record gate: files without a recorded registry hash do not prompt');
+
+    const scanClickPos = scripts.indexOf('document.getElementById("scanList").addEventListener');
+    const gatePos = scripts.indexOf('if(!confirmHashMismatchRecording(r)) return;', scanClickPos);
+    const openPos = scripts.indexOf('openUsbForm(prefill);', scanClickPos);
+    ok(scanClickPos >= 0 && gatePos > scanClickPos && openPos > gatePos,
+      'sha256 record gate: scan-to-record consults the mismatch confirmation before opening the form');
+  }
+  ok(/SHA-256:\s*'\s*\+\s*esc\(scanHash\)/.test(scripts),
+    'sha256 display: scan results show the actual file hash for human verification');
+}
+
 /* ---------------- same-PC collector ---------------- */
 async function testLocalCollector() {
   const sample = 'BASEBOARD_MANUFACTURER=Micro-Star International\r\nBASEBOARD_PRODUCT=Test Board\r\n' +
