@@ -769,6 +769,7 @@ ja: {
   hashUnrecorded: "SHA-256 未記録",
   hashUnknown: "SHA-256 判定不可",
   hashInvalid: "SHA-256 の形式が正しくありません（16進数64文字で入力してください）。",
+  hashMismatchRecordConfirm: "USB 上の {file} は SHA-256 が台帳の記録と一致しません。別リビジョン・別機種・破損したファイルである可能性があります。このファイルから記録を更新すると、台帳の SHA-256 も実ファイルの値に置き換わります。公式ページで内容を確認済みの場合だけ続行しますか？",
   matchCandidate: "候補ボード",
   matchUnknown: "未判定",
   matchFlash: "Flashback 名（{vendor}）",
@@ -993,6 +994,7 @@ en: {
   hashUnrecorded: "SHA-256 not recorded",
   hashUnknown: "SHA-256 unavailable",
   hashInvalid: "That is not a valid SHA-256 hash (enter 64 hex characters).",
+  hashMismatchRecordConfirm: "The SHA-256 of {file} on the USB drive does not match the registry. It may be for a different revision or model, or the file may be damaged. Recording from it will also replace the registered SHA-256 with the actual file hash. Continue only if you have verified the file on the vendor's official page?",
   matchCandidate: "Candidate board(s)",
   matchUnknown: "Undetermined",
   matchFlash: "Flashback name ({vendor})",
@@ -2112,6 +2114,14 @@ function matchCellHtml(r){
   if(m.flashVendor) uh += '<div class="scan-sub">' + esc(t("matchFlash").replace("{vendor}", m.flashVendor)) + "</div>";
   return uh;
 }
+/* A mismatching file may still be adopted, but only after a specific
+   human confirmation: otherwise the scan-to-record flow would silently
+   replace the registry hash with the hash of the wrong file. */
+function confirmHashMismatchRecording(r){
+  if(!r || !r.match || r.match.type !== "recorded" || r.match.hashStatus !== "mismatch") return true;
+  var name = r.file && r.file.name ? r.file.name : "";
+  return window.confirm(t("hashMismatchRecordConfirm").replace("{file}", name));
+}
 function renderScanResults(){
   var wrap = document.getElementById("scanList");
   var meta = document.getElementById("scanMeta");
@@ -2137,7 +2147,10 @@ function renderScanResults(){
       : (r.match.type === "recorded" && r.match.usb ? (r.match.usb.biosVer || "") : r.est);
     h += '<tr data-scan-idx="' + idx + '">';
     h += "<td>" + esc(f.drive || "") + "</td>";
-    h += '<td><div class="scan-name">' + esc(f.name) + '</div><div class="scan-path">' + esc(f.path || "") + "</div></td>";
+    var scanHash = normSha256(f.sha256);
+    h += '<td><div class="scan-name">' + esc(f.name) + '</div><div class="scan-path">' + esc(f.path || "") + "</div>";
+    if(scanHash) h += '<div class="scan-path">SHA-256: ' + esc(scanHash) + "</div>";
+    h += "</td>";
     h += "<td>" + esc(fmtSize(f.size)) + "</td>";
     h += "<td>" + esc(fmtMtime(f.mtime)) + "</td>";
     h += "<td>" + matchCellHtml(r) + "</td>";
@@ -2477,6 +2490,7 @@ document.getElementById("scanList").addEventListener("click", function(ev){
   if(!tr) return;
   var r = scanResults[Number(tr.getAttribute("data-scan-idx"))];
   if(!r) return;
+  if(!confirmHashMismatchRecording(r)) return;
   var inp = tr.querySelector("input[data-ver-for]");
   var ver = inp ? inp.value.trim() : "";
   var prefill = {

@@ -22,7 +22,7 @@
 | USB メモリ台帳の追加・編集・削除 | USB 台帳の `#btnAddUsb` / `#btnAddUsbFirst`、カードの編集・削除（`data-uact`） | `openUsbForm()`, `submitUsbForm()`, `findUsb()`, `usbStatus()`, `#usbForm`, `#usbList` | 状態は `ready` / `stale` / `empty` / `unknown` / `none` / `orphan` の 6 種。記録済み最新版が現在版より古いボードに対しては、その版に合う USB も `ready` にしない。 |
 | USB 準備ガイドと準備済み記録 | USB 台帳の `#btnGuideOpen`、またはボードカードのガイド（`data-act="guide"`）→ `#guideModal` | `openGuide()`, `renderGuide()`, `guideRuleFor()`, `guideFileNameFor()`, `guideRecord()`, `usbTargetRegression()`, `#gBoard`, `#guideBody`, `#btnGuideRecord` | MSI=`MSI.ROM`、GIGABYTE=`GIGABYTE.bin`、ASRock=`PSPBIOS.IMG`、ASUS は BIOSRenamer 名。ガイドから USB フォームへ事前入力できる。記録済み最新版が現在版より古い場合は準備記録へ進めない。 |
 | USB 実走査・台帳照合（実行ファイル版） | PC 連携パネルの `#btnScanUsb` | `doScanUsb()`, `scanUSB()`, `SCAN_PS`, `matchScanFile()`, `flashVendorFor()`, `estimateVersion()`, `#scanList`, `#scanMeta` | Windows のリムーバブルドライブを読み取り専用で走査。台帳記録・候補ボード・未判定を表示し、スキャン結果から USB 記録を開ける。ブラウザ版では無効。 |
-| SHA-256 による実ファイル照合 | USB フォーム `#usHash`、またはスキャン結果からの記録 | `normSha256()`, `hashStatusFor()`, `sha256File()`, `attachScanHashes()`, `#usHash` | 実行ファイル版の走査で実ファイルの SHA-256 を計算し、`match` / `mismatch` / `unrecorded` / `unknown` を表示。`mismatch` のファイル、および記録済みハッシュを検証できなかった `unknown` のファイルは新版判定・通知の経路に乗せない。 |
+| SHA-256 による実ファイル照合 | USB フォーム `#usHash`、またはスキャン結果からの記録 | `normSha256()`, `hashStatusFor()`, `confirmHashMismatchRecording()`, `sha256File()`, `attachScanHashes()`, `#usHash` | 実行ファイル版の走査で実ファイルの SHA-256 を計算し、走査結果に実測値と `match` / `mismatch` / `unrecorded` / `unknown` を表示。`mismatch` のファイル、および記録済みハッシュを検証できなかった `unknown` のファイルは新版判定・通知の経路に乗せない。`mismatch` のファイルから台帳を更新しようとした場合は、台帳ハッシュが実ファイル値へ置き換わることを明示する確認で止まり、人手で承認した場合だけ進む。 |
 | 新しい版数の確認（実行ファイル版） | PC 連携パネルの `#btnCheckVer` | `doCheckVersions()`, `asusApiUrl()`, `parseAsusBiosResponse()`, `extractVersionCandidates()`, `fetchText()`, `#candidateList`, `#checkMeta` | ASUS は公式 API をモデル名で確認し、失敗時は登録済み公式 URL へ fallback する。その他は登録済み公式 URL の本文から候補抽出。候補の記録は人手。一時的な取得失敗だけ上限 3 回・間隔つきで再試行する。 |
 | 候補の「最新として記録」 | `#candidateList` 内のボタン（`data-cact="record"`） | `renderCandidates()`、`#candidateList` のクリックハンドラ | 候補を `latestVer` に記録し、公開日があれば `latestDate` に入れる。自動記録はしない。 |
 | 新しい版数の通知（実行ファイル版） | USB 走査または版数確認の結果として自動表示 | `pcNotify()`, `renderNewVerBanner()`, `#newVerBanner`, `biosman:notify` | アプリ内バナーは推定値も表示。USB 走査由来の OS 通知は台帳記録済みの版数で確認できたものだけ。公式ページ/API の候補は候補検出時に通知される。 |
@@ -151,7 +151,7 @@
 node tests/run-tests.js
 ```
 
-このブランチ作成時の実測結果は `169 pass / 0 fail / 0 skipped-absent`（終了コード 0）。テストは版数比較、ASUS API 応答解析、USB スキャン拡張子、SHA-256、最低版ガード、CIM プロパティ同期、保存破損時の退避、JSON 読み込み修復、同 PC 読み取り、fetch ガードと再試行を vm サンドボックスで検査する。
+このブランチ作成時の実測結果は `176 pass / 0 fail / 0 skipped-absent`（終了コード 0）。テストは版数比較、ASUS API 応答解析、USB スキャン拡張子、SHA-256、最低版ガード、CIM プロパティ同期、保存破損時の退避、JSON 読み込み修復、同 PC 読み取り、fetch ガードと再試行を vm サンドボックスで検査する。
 
 ### 4.3 識別子の再確認
 
