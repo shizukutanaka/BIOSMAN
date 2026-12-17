@@ -754,7 +754,10 @@ async function testFetchTextGuard() {
     'example.com': [{ address: '93.184.216.34', family: 4 }],
     'evil.example': [{ address: '10.0.0.5', family: 4 }],
     'mixed.example': [{ address: '93.184.216.34', family: 4 }, { address: '192.168.0.9', family: 4 }],
-    'v6sneak.example': [{ address: 'fd00::9', family: 6 }]
+    'v6sneak.example': [{ address: 'fd00::9', family: 6 }],
+    'mappedfull-private.example': [{ address: '0:0:0:0:0:ffff:10.0.0.1', family: 6 }],
+    'nat64full-private.example': [{ address: '64:ff9b:0000:0000:0000:0000:0a00:0001', family: 6 }],
+    'mappedfull-public.example': [{ address: '0:0:0:0:0:ffff:8.8.8.8', family: 6 }]
   };
   const netStub = {
     request(opts) {
@@ -820,6 +823,8 @@ async function testFetchTextGuard() {
     'https://evil.example/',
     'https://mixed.example/',
     'https://v6sneak.example/',
+    'https://mappedfull-private.example/',
+    'https://nat64full-private.example/',
     'http://[fd00::9]/',
     'http://[fe80::1]/',
     'http://[fec0::1]/',
@@ -863,6 +868,12 @@ async function testFetchTextGuard() {
   const good = await fetchText(null, 'https://example.com/bios');
   ok(good && good.ok === true && good.text === 'BIOS PAGE' && requested.length === 1,
     'fetch guard: public vendor page still loads');
+
+  routes.set('https://mappedfull-public.example/', { status: 200, headers: {}, body: 'BIOS PAGE' });
+  requested.length = 0;
+  const mappedFullPublic = await fetchText(null, 'https://mappedfull-public.example/');
+  ok(mappedFullPublic && mappedFullPublic.ok === true && mappedFullPublic.text === 'BIOS PAGE' && requested.length === 1,
+    'fetch guard: full-form IPv4-mapped public embedded IPv4 still loads');
 
   requested.length = 0;
   const nat64Public = await fetchText(null, 'http://[64:ff9b:0001:0000:0000:0000:0808:0808]/');

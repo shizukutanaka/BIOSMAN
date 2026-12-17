@@ -258,6 +258,10 @@ function ipBlocked(addr) {
     };
     const groups = expandV6(a);
     if (groups) {
+      const embeddedV4 = () => (groups[6] >> 8) + '.' + (groups[6] & 255) + '.' + (groups[7] >> 8) + '.' + (groups[7] & 255);
+      if (groups.slice(0, 5).every(group => group === 0) && groups[5] === 0xffff) return ipBlocked(embeddedV4());
+      if (groups.slice(0, 6).every(group => group === 0)) return ipBlocked(embeddedV4());
+      if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups.slice(2, 6).every(group => group === 0)) return ipBlocked(embeddedV4());
       if (groups[0] >= 0xfec0 && groups[0] <= 0xfeff) return true;              // site-local (deprecated)
       if (groups[0] === 0x3fff && groups[1] <= 0x0fff) return true;             // documentation
       if (groups[0] === 0x2001 && groups[1] === 0x0002 && groups[2] === 0) return true;  // benchmarking
