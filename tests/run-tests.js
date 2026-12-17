@@ -746,6 +746,8 @@ async function testFetchTextGuard() {
     ['https://example.com/jump-public', { status: 302, headers: { location: 'https://example.com/bios' }, body: '' }],
     ['http://[64:ff9b:1::808:808]/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
     ['http://[2001:1::4]/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
+    ['http://[5f01::]/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
+    ['http://[100:0:0:2::]/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
     ['http://192.31.197.1/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
     ['http://192.88.100.1/', { status: 200, headers: {}, body: 'BIOS PAGE' }],
     ['http://198.97.101.1/', { status: 200, headers: {}, body: 'BIOS PAGE' }]
@@ -843,6 +845,10 @@ async function testFetchTextGuard() {
     'http://[2001:1::2]/',
     'http://[2001:1::3]/',
     'http://[100::1]/',
+    'http://[100:0:0:1::]/',
+    'http://[100:0:0:1:ffff:ffff:ffff:ffff]/',
+    'http://[5f00::]/',
+    'http://[5f00:ffff:ffff:ffff:ffff:ffff:ffff:ffff]/',
     'http://[64:ff9b::a9fe:a9fe]/',
     'http://[64:ff9b:1::a9fe:a9fe]/',
     'http://[2002:7f00:1::]/',
@@ -879,6 +885,16 @@ async function testFetchTextGuard() {
   const nat64Public = await fetchText(null, 'http://[64:ff9b:0001:0000:0000:0000:0808:0808]/');
   ok(nat64Public && nat64Public.ok === true && nat64Public.text === 'BIOS PAGE' && requested.length === 1,
     'fetch guard: NAT64 local-use prefix with public embedded IPv4 still loads');
+
+  requested.length = 0;
+  const afterSrv6 = await fetchText(null, 'http://[5f01::]/');
+  ok(afterSrv6 && afterSrv6.ok === true && afterSrv6.text === 'BIOS PAGE' && requested.length === 1,
+    'fetch guard: addresses adjacent above the SRv6 SID /16 are not blanket-blocked');
+
+  requested.length = 0;
+  const afterDummy = await fetchText(null, 'http://[100:0:0:2::]/');
+  ok(afterDummy && afterDummy.ok === true && afterDummy.text === 'BIOS PAGE' && requested.length === 1,
+    'fetch guard: addresses adjacent above the dummy IPv6 /64 are not blanket-blocked');
 
   requested.length = 0;
   const afterAnycast = await fetchText(null, 'http://[2001:1::4]/');
