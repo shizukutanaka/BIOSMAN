@@ -277,6 +277,8 @@ function ipBlocked(addr) {
       if (groups[0] === 0x2001 && groups[1] === 0x0001 && groups[2] === 0 && groups[3] === 0 &&
           groups[4] === 0 && groups[5] === 0 && groups[6] === 0 && groups[7] >= 1 && groups[7] <= 3) return true;
       if (groups[0] === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0) return true;
+      if (groups[0] === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 1) return true;  // dummy prefix
+      if (groups[0] === 0x5f00) return true;                                      // SRv6 SIDs
       if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups[2] === 0x0001) {
         const hi = groups[6], lo = groups[7];
         if (Number.isFinite(hi) && Number.isFinite(lo)) {
