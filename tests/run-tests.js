@@ -397,6 +397,30 @@ function makeStorageTestSandbox(initial, failSet) {
     badHistorySandbox.storageData['biosman-v1.backup'] === badHistoryRaw,
     'storage: history normalisation sets the warning flag and preserves the original string');
 
+  const validHistoryEntry = { date: '2026-01-01', from: '1.0', to: '2.0', method: 'usb', note: 'kept' };
+  const mixedHistoryRaw = JSON.stringify({
+    boards: [{ id: 'mixed-history-board', vendor: 'MSI', model: 'Mixed History Board',
+      history: [validHistoryEntry, null, 7, 'bad entry', []] }],
+    usbs: []
+  });
+  const mixedHistorySandbox = makeStorageTestSandbox({ 'biosman-v1': mixedHistoryRaw });
+  const loadedMixedHistory = mixedHistorySandbox.loadState();
+  ok(JSON.stringify(loadedMixedHistory.boards[0].history) === JSON.stringify([validHistoryEntry]),
+    'storage: malformed history entries are dropped and valid history entries are kept');
+  ok(mixedHistorySandbox.storageLoadFailed === true &&
+    mixedHistorySandbox.storageData['biosman-v1.backup'] === mixedHistoryRaw,
+    'storage: malformed history entry repair sets the warning flag and preserves the original string');
+
+  const sparseHistoryRaw = JSON.stringify({
+    boards: [{ id: 'sparse-history-board', vendor: 'MSI', model: 'Sparse History Board', history: [{ ver: '1.0' }] }],
+    usbs: []
+  });
+  const sparseHistorySandbox = makeStorageTestSandbox({ 'biosman-v1': sparseHistoryRaw });
+  const loadedSparseHistory = sparseHistorySandbox.loadState();
+  ok(JSON.stringify(loadedSparseHistory.boards[0].history) === JSON.stringify([{ ver: '1.0' }]) &&
+    sparseHistorySandbox.storageLoadFailed === false,
+    'storage: sparse object history entries from older data remain unchanged');
+
   const validRaw = JSON.stringify({ lang: 'en', boards: [boardA, boardB], usbs: [usbA] });
   const validSandbox = makeStorageTestSandbox({ 'biosman-v1': validRaw });
   const loadedValid = validSandbox.loadState();
@@ -463,6 +487,18 @@ function makeImportTestSandbox() {
   const history = importSandbox.sanitizeImportData({ boards: [{ id: 'history-board', history: 'not an array' }], usbs: [] });
   ok(Array.isArray(history.boards[0].history) && history.boards[0].history.length === 0,
     'import: non-array board history is normalised to an empty array');
+
+  const validHistoryEntry = { date: '2026-01-01', from: '1.0', to: '2.0', method: 'usb', note: 'kept' };
+  const mixedHistory = importSandbox.sanitizeImportData({
+    boards: [{ id: 'mixed-history-board', history: [validHistoryEntry, null, 7, 'bad entry', []] }],
+    usbs: []
+  });
+  ok(JSON.stringify(mixedHistory.boards[0].history) === JSON.stringify([validHistoryEntry]),
+    'import: malformed history entries are dropped and valid history entries are kept');
+  const sparseHistoryInput = { boards: [{ id: 'sparse-history-board', history: [{ ver: '1.0' }] }], usbs: [] };
+  const sparseHistoryOutput = importSandbox.sanitizeImportData(sparseHistoryInput);
+  ok(JSON.stringify(sparseHistoryOutput.boards[0].history) === JSON.stringify([{ ver: '1.0' }]),
+    'import: sparse object history entries from older data remain unchanged');
 
   const validInput = {
     boards: [{ id: 'valid-board', machine: 'Machine', model: 'Board', history: [{ ver: '1.0', date: '2026-01-01' }] }],
