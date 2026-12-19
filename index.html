@@ -1062,9 +1062,17 @@ function loadState(){
         used.add(id);
         changed = true;
       }
-      if(normalizeHistory && Object.prototype.hasOwnProperty.call(entry, "history") && !Array.isArray(entry.history)){
-        entry.history = [];
-        changed = true;
+      if(normalizeHistory && Object.prototype.hasOwnProperty.call(entry, "history")){
+        if(!Array.isArray(entry.history)){
+          entry.history = [];
+          changed = true;
+        }else{
+          var cleanHistory = entry.history.filter(isValidEntry);
+          if(cleanHistory.length !== entry.history.length){
+            entry.history = cleanHistory;
+            changed = true;
+          }
+        }
       }
       return entry;
     });
@@ -1702,7 +1710,10 @@ function sanitizeImportData(parsed){
         copy.id = id;
         used.add(id);
       }
-      if(normalizeHistory && !Array.isArray(copy.history)) copy.history = [];
+      if(normalizeHistory){
+        if(!Array.isArray(copy.history)) copy.history = [];
+        else copy.history = copy.history.filter(isValidEntry);
+      }
       return copy;
     });
   }
