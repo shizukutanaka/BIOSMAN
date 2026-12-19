@@ -38,7 +38,8 @@ vm.createContext(sandbox);
 for (const m of scripts.matchAll(/var (ASUS_API_BASE) = "[^"]*";/g)) {
   vm.runInContext(m[0], sandbox);
 }
-const FN_NAMES = ['normVer', 'tokenizeVer', 'cmpVer', 'extractVersionCandidates', 'asusApiUrl', 'parseAsusBiosResponse'];
+const FN_NAMES = ['normVer', 'tokenizeVer', 'cmpVer', 'extractVersionCandidates', 'asusApiUrl', 'parseAsusBiosResponse',
+  'detectVendor', 'parseCollectedDate', 'parseCollected'];
 const present = {};
 for (const name of FN_NAMES) {
   const src = extractFn(scripts, name);
@@ -673,6 +674,50 @@ function makeImportTestSandbox() {
   ok(/SHA-256:\s*'\s*\+\s*esc\(scanHash\)/.test(scripts),
     'sha256 display: scan results show the actual file hash for human verification');
 }
+
+/* ---------------- collected BIOS date validation ---------------- */
+section('baseline', ['detectVendor', 'parseCollectedDate', 'parseCollected'], () => {
+  const invalid = [
+    '2026-13-45',
+    '2026-00-00',
+    '2026-01-00',
+    '2026-02-31',
+    '20261345',
+    '20260015',
+    '20260100',
+    '20260231',
+    '20260431',
+    '2100-02-29',
+    '13/45/2026',
+    '0/15/2026',
+    '1/0/2026',
+    '2/30/2026',
+    '2/29/2026'
+  ];
+  for (const input of invalid) {
+    ok(L.parseCollectedDate(input) === '', 'collected date: rejects impossible date ' + input);
+  }
+
+  const valid = [
+    ['2026-12-20', '2026-12-20'],
+    ['2024-02-29', '2024-02-29'],
+    ['2000-02-29', '2000-02-29'],
+    ['20260228', '2026-02-28'],
+    ['20240229', '2024-02-29'],
+    ['2/29/2024', '2024-02-29'],
+    ['12/31/2026', '2026-12-31'],
+    ['1/31/2026', '2026-01-31']
+  ];
+  for (const [input, expected] of valid) {
+    ok(L.parseCollectedDate(input) === expected, 'collected date: keeps valid date ' + input);
+  }
+
+  const parsed = L.parseCollected('BASEBOARD_MANUFACTURER=Micro-Star International\n' +
+    'BASEBOARD_PRODUCT=Test Board\nBIOS_VERSION=1.09\nBIOS_RELEASEDATE=2026-02-31\n');
+  ok(parsed && parsed.curDate === '', 'collected date: impossible BIOS date is empty in the prefilled form');
+  ok(parsed && parsed.vendor === 'MSI' && parsed.model === 'Test Board' && parsed.curVer === '1.09',
+    'collected date: invalid BIOS date does not discard the rest of the board');
+});
 
 /* ---------------- same-PC collector ---------------- */
 async function testLocalCollector() {
