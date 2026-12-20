@@ -1601,13 +1601,25 @@ function detectVendor(manufacturer){
 }
 function parseCollectedDate(v){
   var s = String(v || "").trim();
+  var y, mo, d;
   var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if(m) return m[1] + "-" + m[2] + "-" + m[3];
-  m = s.match(/^(\d{4})(\d{2})(\d{2})/);
-  if(m) return m[1] + "-" + m[2] + "-" + m[3];
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if(m) return m[3] + "-" + m[1].padStart(2,"0") + "-" + m[2].padStart(2,"0");
-  return "";
+  if(m){
+    y = m[1]; mo = +m[2]; d = +m[3];
+  }else{
+    m = s.match(/^(\d{4})(\d{2})(\d{2})/);
+    if(m){
+      y = m[1]; mo = +m[2]; d = +m[3];
+    }else{
+      m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if(!m) return "";
+      y = m[3]; mo = +m[1]; d = +m[2];
+    }
+  }
+  var yn = +y;
+  var leap = yn % 4 === 0 && (yn % 100 !== 0 || yn % 400 === 0);
+  var days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if(mo < 1 || mo > 12 || d < 1 || d > days[mo - 1]) return "";
+  return y + "-" + String(mo).padStart(2,"0") + "-" + String(d).padStart(2,"0");
 }
 function parseCollected(text){
   var kv = {};
