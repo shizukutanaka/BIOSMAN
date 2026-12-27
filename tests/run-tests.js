@@ -142,6 +142,24 @@ section('asus', ['parseAsusBiosResponse'], () => {
   ok(rb.ok && rb.version === '3901', 'parse: beta-only list yields the beta version as a candidate');
 });
 
+/* ---------------- truncation note in version checks ---------------- */
+{
+  const jaPos = scripts.indexOf('ja: {');
+  const enPos = scripts.indexOf('en: {');
+  const truncPositions = [...scripts.matchAll(/checkTruncated:/g)].map(m => m.index);
+  const truncTexts = [...scripts.matchAll(/checkTruncated:\s*"([^"]+)"/g)].map(m => m[1]);
+  ok(jaPos >= 0 && enPos > jaPos && truncPositions.length === 2 &&
+    truncPositions[0] > jaPos && truncPositions[0] < enPos && truncPositions[1] > enPos &&
+    truncTexts.every(text => text.includes('{board}')),
+    'truncation note: ja/en messages exist and name the board like existing check failures');
+  ok(/function addTruncationNote\(res, b\)\s*\{[\s\S]*?errors\.push\(t\("checkTruncated"\)/.test(scripts),
+    'truncation note: notes are added to the checkMeta warning list without becoming failures');
+  ok(/addTruncationNote\(res, b\);\s*var parsed = parseAsusBiosResponse\(res\.text\);/.test(scripts),
+    'truncation note: ASUS API checks annotate a truncated successful response before parsing it');
+  ok(/addTruncationNote\(res, b\);\s*var base = normVer\(b\.latestVer\)/.test(scripts),
+    'truncation note: registered-page checks annotate a truncated successful response before extracting candidates');
+}
+
 /* ---------------- USB scan coverage ---------------- */
 {
   const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8');
@@ -855,7 +873,10 @@ async function testFetchTextGuard() {
           setImmediate(() => {
             if (req.on_response) req.on_response(res);
             setImmediate(() => {
-              if (res.on_data && route.body) res.on_data(Buffer.from(route.body));
+              const chunks = route.chunks || (route.body ? [Buffer.from(route.body)] : []);
+              chunks.forEach((chunk) => {
+                if (res.on_data) res.on_data(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+              });
               if (res.on_end) res.on_end();
             });
           });
@@ -1033,6 +1054,29 @@ async function testFetchTextGuard() {
   const missing = await fetchText(null, missingUrl);
   ok(missing && missing.ok === false && missing.error === 'http-404' && requested.length === 1,
     'fetch retry: a permanent 404 is not retried');
+
+  const mib = Buffer.alloc(1024 * 1024, 'x');
+  const exactUrl = 'https://example.com/exactly-four-mib';
+  routes.set(exactUrl, { status: 200, headers: {}, chunks: [mib, mib, mib, mib] });
+  requested.length = 0;
+  const exact = await fetchText(null, exactUrl);
+  ok(exact && exact.ok === true && exact.text.length === 4 * 1024 * 1024 && !('truncated' in exact),
+    'fetch truncation: a response exactly at the byte cap keeps the conventional result shape');
+
+  const overUrl = 'https://example.com/over-four-mib';
+  routes.set(overUrl, { status: 200, headers: {}, chunks: [mib, mib, mib, mib, Buffer.from('version 9999')] });
+  requested.length = 0;
+  const over = await fetchText(null, overUrl);
+  ok(over && over.ok === true && over.truncated === true && over.text.length <= 4 * 1024 * 1024,
+    'fetch truncation: split chunks beyond the byte cap are marked as truncated');
+
+  const straddlingUrl = 'https://example.com/straddling-four-mib';
+  routes.set(straddlingUrl, { status: 200, headers: {}, chunks: [Buffer.alloc(3 * 1024 * 1024, 'x'), Buffer.alloc(2 * 1024 * 1024, 'y')] });
+  requested.length = 0;
+  const straddling = await fetchText(null, straddlingUrl);
+  ok(straddling && straddling.ok === true && straddling.truncated === true &&
+    straddling.text.length <= 4 * 1024 * 1024,
+    'fetch truncation: a chunk straddling the byte cap is marked as truncated');
 }
 
 async function testSha256File() {

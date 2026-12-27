@@ -374,7 +374,9 @@ function fetchTextOnce(url) {
         res.on('end', () => {
           clearTimeout(timer);
           const text = Buffer.concat(chunks).toString('utf8');
-          resolve({ ok: status >= 200 && status < 300, status, text, error: status >= 200 && status < 300 ? null : 'http-' + status });
+          const result = { ok: status >= 200 && status < 300, status, text, error: status >= 200 && status < 300 ? null : 'http-' + status };
+          if (received > MAX_BYTES) result.truncated = true;
+          resolve(result);
         });
         res.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, status, text: '', error: 'response-error: ' + e.message }); });
       });

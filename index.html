@@ -781,6 +781,7 @@ ja: {
   newerLine: "{machine}（{model}）: 現在 {cur} → USB 内 {ver}",
   checkNoUrl: "確認できるボードがありません。ASUS のボードはモデル名で公式 API から自動確認できます。それ以外のベンダーは、ボードの「編集」から公式ダウンロード URL を登録すると確認できます。",
   checkFail: "取得失敗: {board}（{error}）",
+  checkTruncated: "取得本文は上限で切り捨てられました: {board}（先頭部分だけで候補を確認しています）",
   checkFailAsus: "ASUS 公式 API で確認できませんでした: {board}（{error}）。モデル名が公式の表記と一致しているか確認してください。",
   candSrcApi: "公式API",
   apiChecked: "ASUS 公式 API で確認: 最新 {ver}（{date} 公開）・取得 {at}",
@@ -1006,6 +1007,7 @@ en: {
   newerLine: "{machine} ({model}): current {cur} -> on USB {ver}",
   checkNoUrl: "No board can be checked yet. ASUS boards are checked automatically by model name via the official ASUS API. For other vendors, add the official download URL via the board's Edit form to enable checks.",
   checkFail: "Fetch failed: {board} ({error})",
+  checkTruncated: "Fetched body was truncated at the size limit: {board} (candidates are checked from the leading portion only)",
   checkFailAsus: "The official ASUS API check failed: {board} ({error}). Check that the model name matches the official spelling.",
   candSrcApi: "Official API",
   apiChecked: "Checked via the official ASUS API: latest {ver} (released {date}) · fetched {at}",
@@ -2417,6 +2419,11 @@ function doCheckVersions(){
   btn.disabled = true;
   btn.textContent = t("checkBusyLabel");
   var errors = [];
+  function addTruncationNote(res, b){
+    if(res && res.truncated){
+      errors.push(t("checkTruncated").replace("{board}", b.machine + " — " + b.model));
+    }
+  }
   function asusStep(b){
     if(!(b.vendor === "ASUS" && String(b.model || "").trim() !== "")) return Promise.resolve(false);
     var url = asusApiUrl(b.model);
@@ -2427,6 +2434,7 @@ function doCheckVersions(){
           .replace("{error}", (res && (res.error || ("HTTP " + res.status))) || "unknown"));
         return false;
       }
+      addTruncationNote(res, b);
       var parsed = parseAsusBiosResponse(res.text);
       if(!parsed.ok){
         errors.push(t("checkFailAsus")
@@ -2468,6 +2476,7 @@ function doCheckVersions(){
             .replace("{error}", (res && (res.error || ("HTTP " + res.status))) || "unknown"));
           return;
         }
+        addTruncationNote(res, b);
         var base = normVer(b.latestVer) || normVer(b.curVer);
         var cands = extractVersionCandidates(res.text);
         if(!base){
