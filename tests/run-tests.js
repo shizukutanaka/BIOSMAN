@@ -839,6 +839,7 @@ async function testLocalCollector() {
 async function testFetchTextGuard() {
   const handlers = new Map();
   const requested = [];
+  const aborted = [];
   const routes = new Map([
     ['https://example.com/bios', { status: 200, headers: {}, body: 'BIOS PAGE' }],
     ['https://example.com/jump-local', { status: 302, headers: { location: 'http://127.0.0.1:8765/admin' }, body: '' }],
@@ -881,7 +882,7 @@ async function testFetchTextGuard() {
             });
           });
         },
-        abort() {}
+        abort() { aborted.push(opts.url); }
       };
       return req;
     }
@@ -939,6 +940,7 @@ async function testFetchTextGuard() {
     'http://[2001:2f:ffff::1]/',
     'http://[2001:3::1]/',
     'http://[2001:4:112::1]/',
+    'http://[2620:4f:8000::1]/',
     'http://[2001:10::1]/',
     'http://[2001:1f:ffff::1]/',
     'http://[2001:30::1]/',
@@ -1077,6 +1079,13 @@ async function testFetchTextGuard() {
   ok(straddling && straddling.ok === true && straddling.truncated === true &&
     straddling.text.length <= 4 * 1024 * 1024,
     'fetch truncation: a chunk straddling the byte cap is marked as truncated');
+
+  ok(aborted.includes(overUrl) && aborted.includes(straddlingUrl),
+    'fetch truncation: receiving stops at the byte cap instead of draining the body');
+  ok(!aborted.includes(exactUrl),
+    'fetch truncation: a response exactly at the byte cap is not aborted');
+  ok(straddling.text.length === 4 * 1024 * 1024 && straddling.text.endsWith('y'),
+    'fetch truncation: the kept body fills exactly up to the byte cap');
 }
 
 async function testSha256File() {
