@@ -277,6 +277,7 @@ function ipBlocked(addr) {
       if (groups[0] === 0x2001 && groups[1] === 0x0001 && groups[2] === 0 && groups[3] === 0 &&
           groups[4] === 0 && groups[5] === 0 && groups[6] === 0 && groups[7] >= 1 && groups[7] <= 3) return true;
       if (groups[0] === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0) return true;
+      if (groups[0] === 0x2620 && groups[1] === 0x004f && groups[2] === 0x8000) return true;  // AS112 direct delegation (RFC 7534), the v6 sibling of 192.175.48.0/24
       if (groups[0] === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 1) return true;  // dummy prefix
       if (groups[0] === 0x5f00) return true;                                      // SRv6 SIDs
       if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups[2] === 0x0001) {
@@ -367,17 +368,24 @@ function fetchTextOnce(url) {
         }
         const chunks = [];
         let received = 0;
-        res.on('data', (chunk) => {
-          received += chunk.length;
-          if (received <= MAX_BYTES) chunks.push(chunk);
-        });
-        res.on('end', () => {
+        const finish = () => {
           clearTimeout(timer);
           const text = Buffer.concat(chunks).toString('utf8');
           const result = { ok: status >= 200 && status < 300, status, text, error: status >= 200 && status < 300 ? null : 'http-' + status };
           if (received > MAX_BYTES) result.truncated = true;
           resolve(result);
+        };
+        res.on('data', (chunk) => {
+          received += chunk.length;
+          if (received <= MAX_BYTES) { chunks.push(chunk); return; }
+          // Cap reached: keep exactly MAX_BYTES and stop receiving instead
+          // of draining the rest of an oversized (or endless) body.
+          const room = MAX_BYTES - (received - chunk.length);
+          if (room > 0) chunks.push(chunk.subarray(0, room));
+          try { req.abort(); } catch (e) {}
+          finish();
         });
+        res.on('end', finish);
         res.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, status, text: '', error: 'response-error: ' + e.message }); });
       });
       req.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, status: 0, text: '', error: 'request-error: ' + e.message }); });
